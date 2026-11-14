@@ -1,0 +1,242 @@
+# CI do JuLogic Studio
+#
+#   push / pull request  ->  testes + APK de debug + lint
+#   tag vX.Y.Z           ->  tudo o de cima + APK de release assinado + GitHub Release
+#
+# Segredos necessários SÓ para releases (Settings > Secrets and variables > Actions):
+#   JULOGIC_KEYSTORE_BASE64   keystore em base64   (Linux: base64 -w0 julogic.jks)
+#   JULOGIC_STORE_PASSWORD    palavra-passe do keystore
+#   JULOGIC_KEY_ALIAS         alias da chave
+#   JULOGIC_KEY_PASSWORD      palavra-passe da chave
+
+name: Android CI
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Uma execução por ramo/PR: uma nova cancela a anterior. Tags nunca são canceladas.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4
+
+jobs:
+  # ───────────────────────── Testes unitários (módulos JVM, sem emulador) ─────────────────────────
+  test:
+    name: Testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Permitir executar o gradlew
+        run: chmod +x gradlew
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Instala o SDK e aceita as licenças (o AGP descarrega o que faltar, ex.: plataforma 36)
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Testes dos módulos (model, emmet, intellisense)
+        run: ./gradlew :core:model:test :lang:emmet:test :lang:intellisense:test --stacktrace
+
+      # Protótipo de referência do motor de realce (não precisa de Android)
+      - name: Protótipo do motor de realce
+        run: python3 tools/syntax-prototype/test_syn.py
+
+      - name: Guardar relatórios de teste
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-de-teste
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ───────────────────────── Compilar APK de debug ─────────────────────────
+  build:
+    name: APK de debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Permitir executar o gradlew
+        run: chmod +x gradlew
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar debug
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Guardar APK de debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: JulogicStudio-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # ───────────────────────── Lint (não bloqueia por agora) ─────────────────────────
+  # Para o tornar obrigatório: apagar `continue-on-error` e incluir `lint` em `needs` de `release`.
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Permitir executar o gradlew
+        run: chmod +x gradlew
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android Lint
+        run: ./gradlew :app:lintDebug --stacktrace
+
+      - name: Guardar relatório de lint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-lint
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ───────────────────────── Release assinado (só em tags vX.Y.Z) ─────────────────────────
+  release:
+    name: Release assinado
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write   # criar o GitHub Release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Permitir executar o gradlew
+        run: chmod +x gradlew
+
+      # A tag tem de coincidir com o versionName: evita publicar "v1.2.0" com um APK 1.1.1
+      - name: Verificar versão
+        id: version
+        run: |
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "versionName no build.gradle.kts: $VERSION_NAME"
+          echo "versão da tag:                   $TAG_VERSION"
+          if [ -z "$VERSION_NAME" ] || [ "$VERSION_NAME" != "$TAG_VERSION" ]; then
+            echo "::error::A tag ($GITHUB_REF_NAME) não coincide com versionName ($VERSION_NAME). Actualize app/build.gradle.kts e crie a tag outra vez."
+            exit 1
+          fi
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+      # Sem os segredos o Gradle assinaria com a chave de DEBUG e o APK falharia a verificação
+      # de integridade da própria app. Por isso falha-se aqui, de forma explícita.
+      - name: Verificar segredos de assinatura
+        env:
+          KEYSTORE_B64: ${{ secrets.JULOGIC_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.JULOGIC_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.JULOGIC_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.JULOGIC_KEY_PASSWORD }}
+        run: |
+          missing=0
+          [ -z "$KEYSTORE_B64" ]   && { echo "::error::Falta o segredo JULOGIC_KEYSTORE_BASE64"; missing=1; }
+          [ -z "$STORE_PASSWORD" ] && { echo "::error::Falta o segredo JULOGIC_STORE_PASSWORD"; missing=1; }
+          [ -z "$KEY_ALIAS" ]      && { echo "::error::Falta o segredo JULOGIC_KEY_ALIAS"; missing=1; }
+          [ -z "$KEY_PASSWORD" ]   && { echo "::error::Falta o segredo JULOGIC_KEY_PASSWORD"; missing=1; }
+          exit $missing
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restaurar keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.JULOGIC_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/julogic-release.jks"
+          echo "JULOGIC_STORE_FILE=$RUNNER_TEMP/julogic-release.jks" >> "$GITHUB_ENV"
+
+      - name: Compilar release (assinado)
+        env:
+          ORG_GRADLE_PROJECT_JULOGIC_STORE_FILE: ${{ env.JULOGIC_STORE_FILE }}
+          ORG_GRADLE_PROJECT_JULOGIC_STORE_PASSWORD: ${{ secrets.JULOGIC_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_JULOGIC_KEY_ALIAS: ${{ secrets.JULOGIC_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_JULOGIC_KEY_PASSWORD: ${{ secrets.JULOGIC_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      # Confirma que o APK final está assinado com a chave que a app espera
+      # (EXPECTED_SIGNATURE_SHA256 em app/build.gradle.kts).
+      - name: Verificar assinatura do APK
+        id: apk
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk)
+          [ "$(echo "$APK" | wc -l)" -eq 1 ] || { echo "::error::Esperava exactamente 1 APK de release:"; echo "$APK"; exit 1; }
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+
+          ACTUAL=$(grep -i 'certificate SHA-256 digest' "$RUNNER_TEMP/certs.txt" | head -1 | awk '{print $NF}' | tr 'A-F' 'a-f')
+          EXPECTED=$(grep -A2 'EXPECTED_SIGNATURE_SHA256' app/build.gradle.kts | grep -oE '[0-9a-fA-F]{64}' | head -1 | tr 'A-F' 'a-f')
+          echo "assinatura do APK:      $ACTUAL"
+          echo "assinatura esperada:    $EXPECTED"
+          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::O APK não está assinado com a chave esperada pela app. A verificação de integridade falharia no telemóvel."
+            exit 1
+          fi
+
+          VERSION="${{ steps.version.outputs.version }}"
+          NAME="JulogicStudio-${VERSION}.apk"
+          cp "$APK" "$NAME"
+          sha256sum "$NAME" > "$NAME.sha256"
+          echo "file=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.apk.outputs.file }}
+            ${{ steps.apk.outputs.file }}.sha256
+          generate_release_notes: true
+
+      - name: Remover keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/julogic-release.jks"
