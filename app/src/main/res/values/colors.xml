@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#FF4ADE80</color>
+    <color name="primary_dark">#FF22C55E</color>
+    <color name="secondary">#FF1E293B</color>
+    <color name="editor_bg">#FF0D1117</color>
+    <color name="editor_header">#FF161B22</color>
+    <color name="editor_text">#FFE6EDF3</color>
+    <color name="border">#FF30363D</color>
+    <color name="text_foreground">#FFE6EDF3</color>
+    <color name="text_muted">#FF8B949E</color>
+    <color name="destructive">#FFEF4444</color>
+    <color name="dot_html">#FFFB923C</color>
+    <color name="dot_css">#FF60A5FA</color>
+    <color name="dot_js">#FFFACC15</color>
+    <color name="dot_text">#FF8B949E</color>
+    <color name="console_log">#FFE6EDF3</color>
+    <color name="console_error">#FFF87171</color>
+    <color name="console_warn">#FFFBBF24</color>
+    <color name="console_info">#FF60A5FA</color>
+    <color name="console_error_bg">#1AEF4444</color>
+    <color name="console_warn_bg">#1AEAB308</color>
+    <color name="status_bar">#FF0D1117</color>
+    <!-- Editor v2 -->
+    <color name="surface_raised">#FF1C2128</color>
+    <color name="primary_soft">#244ADE80</color>
+    <color name="on_primary">#FF052E16</color>
+    <color name="text_dim">#FF6E7681</color>
+    <color name="statusbar_bg">#FF0A0E13</color>
+</resources>

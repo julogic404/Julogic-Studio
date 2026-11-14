@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp" android:height="220dp"
+    android:viewportWidth="360" android:viewportHeight="220">
+    <!-- laptop base -->
+    <path android:fillColor="#1F2937"
+        android:pathData="M50,180 h260 l20,20 h-300 z"/>
+    <!-- screen frame -->
+    <path android:fillColor="#111827"
+        android:strokeColor="#374151" android:strokeWidth="2"
+        android:pathData="M70,40 h220 a6,6 0 0,1 6,6 v130 a6,6 0 0,1 -6,6 h-220 a6,6 0 0,1 -6,-6 v-130 a6,6 0 0,1 6,-6 z"/>
+    <!-- header dots -->
+    <path android:fillColor="#EF4444" android:pathData="M84,54 a3,3 0 1,0 0.1,0 z"/>
+    <path android:fillColor="#F59E0B" android:pathData="M96,54 a3,3 0 1,0 0.1,0 z"/>
+    <path android:fillColor="#22C55E" android:pathData="M108,54 a3,3 0 1,0 0.1,0 z"/>
+    <!-- sidebar lines -->
+    <path android:fillColor="#334155" android:pathData="M82,72 h44 v3 h-44 z"/>
+    <path android:fillColor="#334155" android:pathData="M82,82 h34 v3 h-34 z"/>
+    <path android:fillColor="#334155" android:pathData="M82,92 h40 v3 h-40 z"/>
+    <path android:fillColor="#334155" android:pathData="M82,102 h30 v3 h-30 z"/>
+    <path android:fillColor="#334155" android:pathData="M82,112 h36 v3 h-36 z"/>
+    <!-- code lines -->
+    <path android:fillColor="#4ADE80" android:pathData="M138,72 h60 v3 h-60 z"/>
+    <path android:fillColor="#60A5FA" android:pathData="M204,72 h40 v3 h-40 z"/>
+    <path android:fillColor="#4ADE80" android:pathData="M138,82 h30 v3 h-30 z"/>
+    <path android:fillColor="#F59E0B" android:pathData="M174,82 h50 v3 h-50 z"/>
+    <path android:fillColor="#94A3B8" android:pathData="M138,92 h72 v3 h-72 z"/>
+    <path android:fillColor="#A78BFA" android:pathData="M138,102 h30 v3 h-30 z"/>
+    <path android:fillColor="#60A5FA" android:pathData="M174,102 h60 v3 h-60 z"/>
+    <path android:fillColor="#4ADE80" android:pathData="M138,112 h48 v3 h-48 z"/>
+    <path android:fillColor="#94A3B8" android:pathData="M138,132 h80 v3 h-80 z"/>
+    <path android:fillColor="#4ADE80" android:pathData="M138,142 h56 v3 h-56 z"/>
+    <path android:fillColor="#60A5FA" android:pathData="M198,142 h44 v3 h-44 z"/>
+    <path android:fillColor="#F59E0B" android:pathData="M138,152 h36 v3 h-36 z"/>
+    <path android:fillColor="#94A3B8" android:pathData="M178,152 h60 v3 h-60 z"/>
+    <!-- floating badge -->
+    <path android:fillColor="#1F2937"
+        android:strokeColor="#374151" android:strokeWidth="2"
+        android:pathData="M258,132 h44 a6,6 0 0,1 6,6 v40 a6,6 0 0,1 -6,6 h-44 a6,6 0 0,1 -6,-6 v-40 a6,6 0 0,1 6,-6 z"/>
+    <path android:fillColor="#4ADE80"
+        android:pathData="M270,152 l-6,6 l6,6 M290,152 l6,6 l-6,6 M282,148 l-4,20"
+        android:strokeColor="#4ADE80" android:strokeWidth="2"/>
+</vector>

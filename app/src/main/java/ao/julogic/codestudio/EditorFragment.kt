@@ -1,0 +1,2424 @@
+package ao.julogic.codestudio
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.Log
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.AdapterView
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.PopupMenu
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.LinearLayoutManager
+import ao.julogic.codestudio.adapter.ConsoleAdapter
+import ao.julogic.codestudio.adapter.FileTabAdapter
+import ao.julogic.codestudio.model.SuggestionItem
+
+import ao.julogic.codestudio.adapter.TagSuggestionAdapter
+import ao.julogic.codestudio.databinding.FragmentEditorBinding
+import ao.julogic.codestudio.model.ConsoleEntry
+import ao.julogic.codestudio.model.FileType
+import ao.julogic.codestudio.model.PreviewFile
+import ao.julogic.codestudio.model.PreviewOrigin
+import ao.julogic.codestudio.model.PreviewRouter
+import ao.julogic.codestudio.model.ProjectFile
+import ao.julogic.codestudio.model.ProjectOps
+import ao.julogic.codestudio.model.ProjectPaths
+import ao.julogic.codestudio.model.ProjectTree
+import ao.julogic.codestudio.model.TreeNode
+import ao.julogic.codestudio.model.syntax.EditorTheme
+import ao.julogic.codestudio.model.syntax.EditorThemes
+import ao.julogic.codestudio.model.syntax.Lang
+import ao.julogic.codestudio.model.syntax.Region
+import ao.julogic.codestudio.model.syntax.SyntaxContext
+import ao.julogic.codestudio.preview.PreviewHost
+import ao.julogic.codestudio.preview.PreviewSession
+import ao.julogic.codestudio.preview.PreviewWebViewClient
+import ao.julogic.codestudio.preview.SiteData
+import ao.julogic.codestudio.model.Template
+import ao.julogic.codestudio.model.Templates
+import ao.julogic.codestudio.util.ProjectManager
+import ao.julogic.codestudio.lang.emmet.Emmet
+import ao.julogic.codestudio.lang.intellisense.IntelliSense
+import ao.julogic.codestudio.lang.intellisense.PhpSuggestions
+import ao.julogic.codestudio.lang.highlighter.EditorHighlighter
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.File
+import java.io.IOException
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class EditorFragment : Fragment() {
+
+    private var _binding: FragmentEditorBinding? = null
+    private val binding get() = _binding!!
+
+    private var files = mutableListOf<ProjectFile>()
+    private var activeFileIndex = 0
+
+    // Modelo de pastas: `files` guarda o caminho relativo em ProjectFile.name.
+    private val folders = linkedSetOf<String>()          // pastas explícitas (inclui vazias)
+    private val assets = linkedSetOf<String>()           // ficheiros em disco que a app não edita
+    private var knownOnDisk: Set<String> = emptySet()    // o que a app viu em disco (só isto pode ser apagado)
+    private val openFileIds = mutableListOf<String>()    // separadores abertos (por ProjectFile.id)
+    private val expandedFolders = mutableSetOf<String>() // pastas expandidas no explorador
+    private var autoRun = true
+    private var hasUnsavedChanges = false
+        set(value) {
+            field = value
+            if (_binding != null) updateSavedIndicator()
+        }
+    private var autoRunRunnable: Runnable? = null
+
+    private lateinit var fileTabAdapter: FileTabAdapter
+    private lateinit var consoleAdapter: ConsoleAdapter
+    private val consoleEntries = mutableListOf<ConsoleEntry>()
+    private val displayedEntries = mutableListOf<ConsoleEntry>()
+    private var consoleFilter: String = "all"  // all|error|warn|info|log
+
+
+    private val undoStack = mutableListOf<Pair<Int, String>>()
+    private val redoStack = mutableListOf<Pair<Int, String>>()
+    private var isInternalTextChange = false
+    private var highlightRunnable: Runnable? = null
+    private val highlighter = EditorHighlighter()
+    private var editorTheme: EditorTheme = EditorThemes.DEFAULT
+    private lateinit var suggestionAdapter: TagSuggestionAdapter
+    private var suppressAutocomplete = false
+    private var autoSaveRunnable: Runnable? = null
+    private lateinit var prefs: SharedPreferences
+    private var currentProjectName: String? = null
+        set(value) {
+            field = value
+            if (_binding != null) updateHeader()
+        }
+    private var currentTemplateId: String? = null
+    private var currentTemplateSnapshot: List<ProjectFile>? = null
+
+    // Permission launcher
+    private val storagePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val allGranted = permissions.values.all { it }
+        if (allGranted) {
+            pendingStorageAction?.invoke()
+            pendingStorageAction = null
+        } else {
+            Toast.makeText(requireContext(), "Permissão de armazenamento necessária", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val manageStorageLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+            pendingStorageAction?.invoke()
+            pendingStorageAction = null
+        }
+    }
+
+    private var pendingStorageAction: (() -> Unit)? = null
+
+    companion object {
+        private const val TAG = "EditorFragment"
+        private const val PREFS_NAME = "codestudio_project"
+        private const val KEY_FILES = "files_json"
+        private const val KEY_ACTIVE_INDEX = "active_index"
+        private const val KEY_PROJECT_NAME = "project_name"
+        private const val KEY_TEMPLATE_ID = "template_id"
+        private const val KEY_TEMPLATE_SNAPSHOT = "template_snapshot"
+        private const val KEY_FOLDERS = "folders_json"
+        private const val KEY_ASSETS = "assets_json"
+        private const val KEY_DISK_KNOWN = "disk_known_json"
+        private const val KEY_PREVIEW_SPA = "preview_spa_fallback"
+        private const val KEY_EDITOR_THEME = "editor_theme"
+    }
+
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        logDebug("onCreateView: inflating binding")
+        _binding = FragmentEditorBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        logDebug("onViewCreated: start")
+        runLoggedStep("init_prefs") {
+            prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // Definições: manter ecrã ligado enquanto edita
+            val settingsPrefs = requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+            if (settingsPrefs.getBoolean(SettingsFragment.KEY_KEEP_AWAKE, false)) {
+                requireActivity().window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
+        // Botão voltar do sistema: avisar quando há alterações por guardar
+        requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
+                        AlertDialog.Builder(requireContext())
+                            .setTitle("Alterações por guardar")
+                            .setMessage("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?")
+                            .setPositiveButton("Sair") { _, _ ->
+                                hasUnsavedChanges = false
+                                isEnabled = false
+                                requireActivity().onBackPressedDispatcher.onBackPressed()
+                            }
+                            .setNegativeButton("Ficar", null)
+                            .show()
+                    } else {
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        )
+
+        runLoggedStep("restore_or_create_project") {
+            val savedFiles = loadProjectFromPrefs()
+            if (savedFiles != null) {
+                setupProject(savedFiles.first)
+                activeFileIndex = savedFiles.second.coerceIn(0, (files.size - 1).coerceAtLeast(0))
+                folders.addAll(readStringSet(KEY_FOLDERS).filter { ProjectPaths.normalize(it) == it })
+                assets.addAll(readStringSet(KEY_ASSETS).filter { ProjectPaths.normalize(it) == it })
+                knownOnDisk = readStringSet(KEY_DISK_KNOWN)
+                files.getOrNull(activeFileIndex)?.let { expandAncestors(it.name) }
+                currentProjectName = prefs.getString(KEY_PROJECT_NAME, null)
+                currentTemplateId = prefs.getString(KEY_TEMPLATE_ID, null)
+                currentTemplateSnapshot = loadTemplateSnapshotFromPrefs()
+                logDebug("Restored project: files=${files.size}, activeFileIndex=$activeFileIndex, name=$currentProjectName, template=$currentTemplateId")
+            } else {
+                setupProject(Templates.getDefaultFiles())
+                logDebug("Loaded default project: files=${files.size}")
+            }
+        }
+
+        runLoggedStep("setup_webview") { setupWebView() }
+        runLoggedStep("setup_file_tabs") { setupFileTabs() }
+        runLoggedStep("setup_console") { setupConsole() }
+        runLoggedStep("setup_toolbar") { setupToolbar() }
+        runLoggedStep("setup_editor_toolbar") { setupEditorToolbar() }
+        runLoggedStep("setup_editor") { setupEditor() }
+        runLoggedStep("setup_drawer") { setupDrawer() }
+        runLoggedStep("setup_explorer") { setupExplorer() }
+        runLoggedStep("setup_theme") { setupThemePicker() }
+        runLoggedStep("setup_status_bar") { setupStatusBar() }
+        runLoggedStep("setup_symbol_keys") { setupSymbolKeys() }
+        runLoggedStep("setup_console_repl") { setupConsoleRepl() }
+        runLoggedStep("setup_preview_header") {
+            binding.btnPreviewRefresh.setOnClickListener { refreshPreview() }
+            binding.btnPreviewMore.setOnClickListener { showPreviewMenu(it) }
+        }
+        runLoggedStep("refresh_preview_initial") { refreshPreview() }
+        logDebug("onViewCreated: completed")
+    }
+
+    // region — Persistence
+
+    private fun filesToJsonString(list: List<ProjectFile>): String {
+        val arr = JSONArray()
+        for (f in list) {
+            val obj = JSONObject()
+            obj.put("name", f.name)
+            obj.put("type", f.type.name)
+            obj.put("content", f.content)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun jsonStringToFiles(json: String): List<ProjectFile>? {
+        return try {
+            val arr = JSONArray(json)
+            val list = mutableListOf<ProjectFile>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    ProjectFile(
+                        name = obj.getString("name"),
+                        type = FileType.valueOf(obj.getString("type")),
+                        content = obj.getString("content")
+                    )
+                )
+            }
+            list
+        } catch (e: Exception) {
+            logError("jsonStringToFiles", e)
+            null
+        }
+    }
+
+    private fun saveProjectToPrefs() {
+        prefs.edit()
+            .putString(KEY_FILES, filesToJsonString(files))
+            .putInt(KEY_ACTIVE_INDEX, activeFileIndex)
+            .putString(KEY_FOLDERS, stringSetToJson(folders))
+            .putString(KEY_ASSETS, stringSetToJson(assets))
+            .putString(KEY_DISK_KNOWN, stringSetToJson(knownOnDisk))
+            .putString(KEY_PROJECT_NAME, currentProjectName)
+            .putString(KEY_TEMPLATE_ID, currentTemplateId)
+            .putString(KEY_TEMPLATE_SNAPSHOT, currentTemplateSnapshot?.let { filesToJsonString(it) })
+            .apply()
+    }
+
+    private fun loadProjectFromPrefs(): Pair<List<ProjectFile>, Int>? {
+        val json = prefs.getString(KEY_FILES, null) ?: return null
+        val list = jsonStringToFiles(json) ?: return null
+        if (list.isEmpty()) return null
+        val idx = prefs.getInt(KEY_ACTIVE_INDEX, 0)
+        logDebug("loadProjectFromPrefs: restored ${list.size} files, savedIndex=$idx")
+        return Pair(list, idx)
+    }
+
+    private fun loadTemplateSnapshotFromPrefs(): List<ProjectFile>? {
+        val json = prefs.getString(KEY_TEMPLATE_SNAPSHOT, null) ?: return null
+        return jsonStringToFiles(json)
+    }
+
+    private fun clearSavedProject() {
+        prefs.edit().clear().apply()
+        currentTemplateId = null
+        currentTemplateSnapshot = null
+    }
+
+    private fun scheduleAutoSave() {
+        autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
+        autoSaveRunnable = Runnable { saveProjectToPrefs() }
+        binding.editCode.postDelayed(autoSaveRunnable!!, 500)
+    }
+
+    // endregion
+
+    // region — Storage Permission
+
+    private fun ensureStoragePermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) {
+                action()
+            } else {
+                pendingStorageAction = action
+                try {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:${requireContext().packageName}")
+                    }
+                    manageStorageLauncher.launch(intent)
+                } catch (e: Exception) {
+                    val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    manageStorageLauncher.launch(intent)
+                }
+            }
+        } else {
+            val readPerm = ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.READ_EXTERNAL_STORAGE)
+            val writePerm = ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (readPerm == PackageManager.PERMISSION_GRANTED && writePerm == PackageManager.PERMISSION_GRANTED) {
+                action()
+            } else {
+                pendingStorageAction = action
+                storagePermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    )
+                )
+            }
+        }
+    }
+
+    // endregion
+
+    // region — Project Management
+
+    private fun setupProject(
+        projectFiles: List<ProjectFile>,
+        newFolders: Set<String> = emptySet(),
+        newAssets: Set<String> = emptySet(),
+        known: Set<String> = emptySet()
+    ) {
+        files.clear()
+        files.addAll(projectFiles)
+        folders.clear()
+        folders.addAll(newFolders)
+        assets.clear()
+        assets.addAll(newAssets)
+        knownOnDisk = known
+        openFileIds.clear()
+        expandedFolders.clear()
+        activeFileIndex = 0
+        undoStack.clear()
+        redoStack.clear()
+        files.firstOrNull()?.let { expandAncestors(it.name) }
+    }
+
+    private fun loadTemplate(template: Template) {
+        currentTemplateId = template.id
+        currentTemplateSnapshot = template.files.map { it.copy() }
+        setupProject(template.files.map { it.copy() }, newAssets = assets.toSet(), known = knownOnDisk)
+        refreshTabs()
+        loadActiveFileInEditor()
+        refreshPreview()
+        saveProjectToPrefs()
+        updateResetButtonVisibility()
+        binding.drawerLayout.closeDrawers()
+    }
+
+    private fun closeProject() {
+        if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
+            AlertDialog.Builder(requireContext())
+                .setTitle("Alterações por guardar")
+                .setMessage("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?")
+                .setPositiveButton("Sair") { _, _ -> performCloseProject() }
+                .setNegativeButton("Ficar", null)
+                .show()
+        } else {
+            confirmCloseProject()
+        }
+    }
+
+    private fun confirmCloseProject() {
+        AlertDialog.Builder(requireContext())
+            .setTitle("Sair do projeto")
+            .setMessage("Tem certeza que deseja sair? Todo código não salvo será perdido.")
+            .setPositiveButton("Sair") { _, _ -> performCloseProject() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun performCloseProject() {
+        hasUnsavedChanges = false
+        clearSavedProject()
+        currentProjectName = null
+        currentTemplateId = null
+        currentTemplateSnapshot = null
+        val emptyHtml = ProjectFile(
+            name = "index.html",
+            type = FileType.HTML,
+            content = "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>Novo Projeto</title>\n</head>\n<body>\n  \n</body>\n</html>"
+        )
+        setupProject(listOf(emptyHtml))
+        refreshTabs()
+        loadActiveFileInEditor()
+        refreshPreview()
+        updateResetButtonVisibility()
+    }
+
+    private fun updateResetButtonVisibility() {
+        binding.navBtnReset.visibility =
+            if (currentTemplateSnapshot != null) View.VISIBLE else View.GONE
+    }
+
+    private fun showNewProjectDialog() {
+        // First, save current project to storage if it has a name
+        val input = EditText(requireContext()).apply {
+            hint = "Nome do projeto"
+            setPadding(48, 32, 48, 32)
+        }
+
+        AlertDialog.Builder(requireContext())
+            .setTitle("Novo projeto")
+            .setMessage("O projeto atual será salvo automaticamente. Digite o nome do novo projeto:")
+            .setView(input)
+            .setPositiveButton("Criar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(requireContext(), "Nome não pode ser vazio", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+
+                ensureStoragePermission {
+                    if (ProjectManager.projectDir(name).exists()) {
+                        Toast.makeText(requireContext(), "Já existe um projeto com este nome", Toast.LENGTH_LONG).show()
+                        return@ensureStoragePermission
+                    }
+                    // Save current project first
+                    saveCurrentFile()
+                    val currentName = currentProjectName ?: "projeto-sem-nome"
+                    try {
+                        persistToDisk(currentName)
+                    } catch (e: Exception) {
+                        // Ignore save errors for current project
+                    }
+
+                    // Create new project
+                    currentProjectName = name
+                    currentTemplateId = null
+                    currentTemplateSnapshot = null
+                    val emptyHtml = ProjectFile(
+                        name = "index.html",
+                        type = FileType.HTML,
+                        content = "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>$name</title>\n</head>\n<body>\n  \n</body>\n</html>"
+                    )
+                    setupProject(listOf(emptyHtml))
+                    refreshTabs()
+                    loadActiveFileInEditor()
+                    refreshPreview()
+                    saveProjectToPrefs()
+                    updateResetButtonVisibility()
+
+                    // Also save new project to storage
+                    try {
+                        persistToDisk(name)
+                    } catch (_: Exception) {}
+
+                    Toast.makeText(requireContext(), "Projeto '$name' criado!", Toast.LENGTH_SHORT).show()
+                    binding.drawerLayout.closeDrawers()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showProjectsDialog() {
+        ensureStoragePermission {
+            val projects = ProjectManager.listProjects()
+            if (projects.isEmpty()) {
+                Toast.makeText(requireContext(), "Nenhum projeto salvo", Toast.LENGTH_SHORT).show()
+                return@ensureStoragePermission
+            }
+
+            val names = projects.map { it.name }.toTypedArray()
+
+            AlertDialog.Builder(requireContext())
+                .setTitle("Projetos salvos")
+                .setItems(names) { _, which ->
+                    showProjectOptionsDialog(projects[which])
+                }
+                .setNegativeButton("Fechar", null)
+                .show()
+        }
+    }
+
+    private fun showProjectOptionsDialog(projectDir: File) {
+        val options = arrayOf("📂 Abrir", "✏️ Renomear", "📋 Copiar", "🗑️ Apagar")
+
+        AlertDialog.Builder(requireContext())
+            .setTitle(projectDir.name)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> openProjectFromStorage(projectDir)
+                    1 -> renameProjectDialog(projectDir)
+                    2 -> copyProjectDialog(projectDir)
+                    3 -> deleteProjectDialog(projectDir)
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun openProjectFromStorage(projectDir: File) {
+        // Save current project first
+        saveCurrentFile()
+        currentProjectName?.let {
+            try { persistToDisk(it) } catch (_: Exception) {}
+        }
+
+        val snapshot = ProjectManager.loadSnapshot(projectDir)
+        if (snapshot != null) {
+            currentProjectName = projectDir.name
+            currentTemplateId = null
+            currentTemplateSnapshot = null
+            setupProject(snapshot.files, snapshot.folders, snapshot.assets, snapshot.knownOnDisk)
+            refreshTabs()
+            loadActiveFileInEditor()
+            refreshPreview()
+            saveProjectToPrefs()
+            updateResetButtonVisibility()
+            Toast.makeText(requireContext(), "Projeto '${projectDir.name}' aberto", Toast.LENGTH_SHORT).show()
+            if (snapshot.truncated) {
+                Toast.makeText(requireContext(), "Projeto muito grande: só parte foi carregada (o resto não é tocado)", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(requireContext(), "Projeto vazio ou sem ficheiros de texto editáveis", Toast.LENGTH_SHORT).show()
+        }
+        binding.drawerLayout.closeDrawers()
+    }
+
+    private fun renameProjectDialog(projectDir: File) {
+        val input = EditText(requireContext()).apply {
+            setText(projectDir.name)
+            setPadding(48, 32, 48, 32)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Renomear projeto")
+            .setView(input)
+            .setPositiveButton("Renomear") { _, _ ->
+                val newName = input.text.toString().trim()
+                if (newName.isNotEmpty()) {
+                    val result = ProjectManager.renameProject(projectDir, newName)
+                    if (result != null) {
+                        if (currentProjectName == projectDir.name) {
+                            currentProjectName = result.name
+                            saveProjectToPrefs()
+                        }
+                        Toast.makeText(requireContext(), "Renomeado para '${result.name}'", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(requireContext(), "Erro ao renomear", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun copyProjectDialog(projectDir: File) {
+        val input = EditText(requireContext()).apply {
+            setText("${projectDir.name}-copia")
+            setPadding(48, 32, 48, 32)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Copiar projeto")
+            .setView(input)
+            .setPositiveButton("Copiar") { _, _ ->
+                val newName = input.text.toString().trim()
+                if (newName.isNotEmpty()) {
+                    val result = ProjectManager.copyProject(projectDir, newName)
+                    if (result != null) {
+                        Toast.makeText(requireContext(), "Copiado como '${result.name}'", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(requireContext(), "Erro ao copiar", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun deleteProjectDialog(projectDir: File) {
+        AlertDialog.Builder(requireContext())
+            .setTitle("Apagar projeto")
+            .setMessage("Tem certeza que deseja apagar '${projectDir.name}'? Esta ação não pode ser desfeita.")
+            .setPositiveButton("Apagar") { _, _ ->
+                if (ProjectManager.deleteProject(projectDir)) {
+                    if (currentProjectName == projectDir.name) {
+                        currentProjectName = null
+                        saveProjectToPrefs()
+                    }
+                    Toast.makeText(requireContext(), "Projeto apagado", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(requireContext(), "Erro ao apagar", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // endregion
+
+    // region — WebView / Preview
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        logDebug("setupWebView: configuring WebView")
+        binding.webviewPreview.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+        binding.webviewPreview.webViewClient = PreviewWebViewClient(requireContext()) { PreviewHost.session }
+        binding.webviewPreview.webChromeClient = WebChromeClient()
+        try {
+            binding.webviewPreview.removeJavascriptInterface("AndroidConsole")
+        } catch (_: Exception) {
+        }
+        binding.webviewPreview.addJavascriptInterface(ConsoleCapture(), "AndroidConsole")
+        logDebug("setupWebView: WebView ready")
+    }
+
+    /**
+     * Resolve uma referência (href/src) contra os ficheiros do projeto.
+     * Ordem: 1) caminho relativo à pasta do HTML; 2) caminho a partir da raiz;
+     * 3) compatibilidade com projetos antigos (listas planas): nome base, só se for único.
+     * URLs externas (CDN) nunca são trocadas por ficheiros locais.
+     */
+    private fun resolveProjectFile(reference: String, candidates: List<ProjectFile>, baseDir: String = ""): ProjectFile? {
+        val ref = reference.substringBefore('?').substringBefore('#').trim()
+        if (ref.isEmpty()) return null
+        if (ref.contains("://") || ref.startsWith("//") || ref.startsWith("data:")) return null
+        for (dir in listOf(baseDir, "")) {
+            val path = ProjectPaths.resolveReference(dir, ref) ?: continue
+            candidates.firstOrNull { it.name.equals(path, ignoreCase = true) }?.let { return it }
+        }
+        val base = ref.substringAfterLast('/')
+        val sameBase = candidates.filter { it.baseName.equals(base, ignoreCase = true) }
+        return if (sameBase.size == 1) sameBase[0] else null
+    }
+
+    /** HTML único com CSS/JS inline: usado só para copiar/exportar. O preview serve os ficheiros reais. */
+    private fun buildInlineHtml(): String {
+        val htmlFile = ProjectPaths.pickEntryHtml(files) ?: return ""
+        val baseDir = ProjectPaths.parent(htmlFile.name)
+        val cssFiles = files.filter { it.type == FileType.CSS }
+        val jsFiles = files.filter { it.type == FileType.JS }
+
+        var doc = htmlFile.content
+        val resolved = mutableSetOf<String>()
+
+        // <link ... rel="stylesheet" ... href="..."> -> <style> (tags icon/manifest permanecem)
+        doc = doc.replace(Regex("""<link\b[^>]*>""")) { m ->
+            val tag = m.value
+            val rel = Regex("""rel\s*=\s*["']?([^"'\s>]+)""").find(tag)?.groupValues?.get(1)?.lowercase()
+            if (rel == null || !rel.contains("stylesheet")) return@replace tag
+            val href = Regex("""href\s*=\s*["']([^"']+)["']""").find(tag)?.groupValues?.get(1)
+                ?: return@replace tag
+            val file = resolveProjectFile(href, cssFiles, baseDir) ?: return@replace tag
+            resolved.add(file.name)
+            "<style>\n${file.content}\n</style>"
+        }
+
+        // <script ... src="..." ...>...</script> -> <script>inline</script>
+        doc = doc.replace(Regex("""<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*</script\s*>""")) { m ->
+            val file = resolveProjectFile(m.groupValues[1], jsFiles, baseDir) ?: return@replace m.value
+            val typeAttr = Regex("""type\s*=\s*["']([^"']+)["']""").find(m.value)?.groupValues?.get(1)
+            if (typeAttr != null && !typeAttr.contains("javascript")) return@replace m.value
+            resolved.add(file.name)
+            "<script>\n${file.content}\n</script>"
+        }
+
+        // Ficheiros CSS/JS sem referência no HTML: injetar no fim da cabeça/corpo
+        for (cssFile in cssFiles) {
+            if (cssFile.name !in resolved) {
+                val insertPoint = if (doc.contains("</head>")) "</head>" else "</body>"
+                doc = doc.replace(insertPoint, "<style>${cssFile.content}</style>$insertPoint")
+            }
+        }
+        for (jsFile in jsFiles) {
+            if (jsFile.name !in resolved) {
+                val insertPoint = if (doc.contains("</body>")) "</body>" else "</html>"
+                doc = doc.replace(insertPoint, "<script>${jsFile.content}</script>$insertPoint")
+            }
+        }
+
+        return doc
+    }
+
+    /**
+     * Publica o estado actual do projeto para o servidor do preview.
+     * Os textos são copiados (strings imutáveis), por isso o WebView pode lê-los noutra thread.
+     */
+    private fun publishPreviewSession(): PreviewSession {
+        val key = currentProjectName
+        val dir = key?.let { ProjectManager.projectDir(it) }?.takeIf { it.isDirectory }
+        val session = PreviewSession(
+            domain = PreviewOrigin.domainFor(key),
+            router = PreviewRouter(files.map { PreviewFile(it.name, it.content) }),
+            projectDir = dir,
+            spaFallback = isSpaFallbackEnabled()
+        )
+        PreviewHost.session = session
+        return session
+    }
+
+    /** Página a mostrar: o HTML aberto no editor; se for outro tipo de ficheiro, a página inicial. */
+    private fun previewTargetPath(): String? {
+        val active = files.getOrNull(activeFileIndex)
+        if (active != null && active.type == FileType.HTML) return active.name
+        return ProjectPaths.pickEntryHtml(files)?.name
+    }
+
+    private fun refreshPreview(force: Boolean = false) {
+        logDebug("refreshPreview: start")
+        consoleEntries.clear()
+        if (::consoleAdapter.isInitialized) {
+            consoleAdapter.notifyDataSetChanged()
+        }
+        updateConsoleCount()
+
+        val session = publishPreviewSession()
+        val target = previewTargetPath()
+        val webView = binding.webviewPreview
+        if (target == null) {
+            webView.loadDataWithBaseURL(
+                null,
+                "<html><body style=\"font-family:sans-serif;color:#666;padding:24px\">Este projeto não tem nenhuma página HTML.</body></html>",
+                "text/html", "UTF-8", null
+            )
+            return
+        }
+        // A editar CSS/JS: recarrega a página em que o utilizador está (pode ter navegado por links).
+        val activeIsHtml = files.getOrNull(activeFileIndex)?.type == FileType.HTML
+        val current = webView.url
+        if (!force && !activeIsHtml && current != null && current.startsWith(session.baseUrl)) {
+            webView.reload()
+        } else {
+            webView.loadUrl(session.urlFor(target))
+        }
+        logDebug("refreshPreview: ${session.urlFor(target)}")
+    }
+
+    private fun isSpaFallbackEnabled(): Boolean =
+        requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PREVIEW_SPA, true)
+
+    private fun setSpaFallbackEnabled(enabled: Boolean) {
+        requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_PREVIEW_SPA, enabled).apply()
+    }
+
+    private fun showPreviewMenu(anchor: View) {
+        val popup = PopupMenu(requireContext(), anchor)
+        popup.menu.add(0, 1, 0, "Limpar dados do site…")
+        val spa = popup.menu.add(0, 2, 1, "Rotas de página única (SPA)")
+        spa.isCheckable = true
+        spa.isChecked = isSpaFallbackEnabled()
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> confirmClearSiteData()
+                2 -> {
+                    setSpaFallbackEnabled(!isSpaFallbackEnabled())
+                    refreshPreview(force = true)
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun confirmClearSiteData() {
+        AlertDialog.Builder(requireContext())
+            .setTitle("Limpar dados do site")
+            .setMessage(
+                "Apaga localStorage, sessionStorage, IndexedDB e cookies que este projeto guardou na " +
+                    "pré-visualização. Os ficheiros do projeto e outros projetos não são afectados."
+            )
+            .setPositiveButton("Limpar") { _, _ -> clearSiteData() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun clearSiteData() {
+        val session = publishPreviewSession()
+        SiteData.clear(binding.webviewPreview, session) {
+            if (!isAdded || _binding == null) return@clear
+            Toast.makeText(requireContext(), "Dados do site apagados", Toast.LENGTH_SHORT).show()
+            refreshPreview(force = true) // recarrega do zero, sem o estado antigo
+        }
+    }
+
+    private fun isConsoleOpenOnErrorEnabled(): Boolean {
+        return requireContext()
+            .getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(SettingsFragment.KEY_CONSOLE_ERROR, true)
+    }
+
+    private fun isWarnUnsavedEnabled(): Boolean {
+        return requireContext()
+            .getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(SettingsFragment.KEY_WARN_UNSAVED, true)
+    }
+
+
+    inner class ConsoleCapture {
+        @JavascriptInterface
+        fun onConsoleMessage(type: String, message: String) {
+            activity?.runOnUiThread {
+                val bindingRef = _binding ?: run {
+                    logDebug("ConsoleCapture.onConsoleMessage ignored: binding null")
+                    return@runOnUiThread
+                }
+                if (!::consoleAdapter.isInitialized) {
+                    logDebug("ConsoleCapture.onConsoleMessage ignored: consoleAdapter not initialized")
+                    return@runOnUiThread
+                }
+                // Agrupar mensagens repetidas consecutivas
+                val last = consoleEntries.lastOrNull()
+                if (last != null && last.type == type && last.message == message) {
+                    last.count += 1
+                } else {
+                    consoleEntries.add(
+                        ConsoleEntry(
+                            type = type,
+                            message = message,
+                            timestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
+                refreshConsoleView()
+                updateConsoleCount()
+
+                // Expandir automaticamente ao surgir um erro (conforme definições)
+                if (type == "error" && isConsoleOpenOnErrorEnabled() && bindingRef.consoleBody.visibility != View.VISIBLE) {
+                    bindingRef.consoleBody.visibility = View.VISIBLE
+                    bindingRef.consoleFiltersScroll.visibility = View.VISIBLE
+                    bindingRef.iconConsoleArrow.setImageResource(R.drawable.ic_chevron_down)
+                }
+                if (displayedEntries.isNotEmpty()) {
+                    bindingRef.recyclerConsole.scrollToPosition(displayedEntries.size - 1)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onConsoleClear() {
+            activity?.runOnUiThread {
+                if (_binding == null || !::consoleAdapter.isInitialized) {
+                    logDebug("ConsoleCapture.onConsoleClear ignored: view not ready")
+                    return@runOnUiThread
+                }
+                consoleEntries.clear()
+                refreshConsoleView()
+                updateConsoleCount()
+            }
+        }
+    }
+
+    }
+
+    // endregion
+
+    // region — File Tabs
+
+    private fun setupFileTabs() {
+        fileTabAdapter = FileTabAdapter(
+            onSelect = { file -> openFile(file) },
+            onClose = { file -> closeTab(file) }
+        )
+        binding.recyclerFileTabs.apply {
+            layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
+            adapter = fileTabAdapter
+        }
+        refreshTabs()
+    }
+
+    // endregion
+
+    // region — Console
+
+    private fun setupConsole() {
+        consoleAdapter = ConsoleAdapter(displayedEntries)
+        binding.recyclerConsole.apply {
+            layoutManager = LinearLayoutManager(context)
+            adapter = consoleAdapter
+        }
+        binding.btnConsoleToggle.setOnClickListener {
+            val isVisible = binding.consoleBody.visibility == View.VISIBLE
+            val newVis = if (isVisible) View.GONE else View.VISIBLE
+            binding.consoleBody.visibility = newVis
+            binding.consoleFiltersScroll.visibility = newVis
+            binding.iconConsoleArrow.setImageResource(
+                if (isVisible) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down
+            )
+        }
+        binding.btnConsoleClear.setOnClickListener {
+            consoleEntries.clear()
+            refreshConsoleView()
+            updateConsoleCount()
+        }
+        binding.btnConsoleCopy.setOnClickListener {
+            if (consoleEntries.isEmpty()) {
+                Toast.makeText(requireContext(), "Console vazio", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val text = consoleEntries.joinToString("\n") { e ->
+                val prefix = when (e.type) {
+                    "error" -> "[ERRO]"
+                    "warn"  -> "[AVISO]"
+                    "info"  -> "[INFO]"
+                    else    -> "[LOG]"
+                }
+                val suffix = if (e.count > 1) " (\u00D7${e.count})" else ""
+                "$prefix ${e.message}$suffix"
+            }
+            val clip = requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clip.setPrimaryClip(android.content.ClipData.newPlainText("console", text))
+            Toast.makeText(requireContext(), "Console copiado", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnConsoleExport.setOnClickListener { exportAndShareConsole() }
+
+        val chips = listOf(
+            binding.chipFilterAll to "all",
+            binding.chipFilterError to "error",
+            binding.chipFilterWarn to "warn",
+            binding.chipFilterInfo to "info",
+            binding.chipFilterLog to "log",
+        )
+        chips.forEach { (view, key) ->
+            view.setOnClickListener {
+                consoleFilter = key
+                updateFilterChipStyles()
+                refreshConsoleView()
+            }
+        }
+        updateFilterChipStyles()
+        refreshConsoleView()
+    }
+
+    private fun updateFilterChipStyles() {
+        if (_binding == null) return
+        val map = mapOf(
+            "all" to binding.chipFilterAll,
+            "error" to binding.chipFilterError,
+            "warn" to binding.chipFilterWarn,
+            "info" to binding.chipFilterInfo,
+            "log" to binding.chipFilterLog,
+        )
+        for ((key, chip) in map) {
+            val active = key == consoleFilter
+            chip.setBackgroundResource(if (active) R.drawable.bg_pill_primary else R.drawable.bg_pill_outline)
+            chip.setTextColor(
+                androidx.core.content.ContextCompat.getColor(
+                    requireContext(),
+                    if (active) R.color.editor_bg else R.color.text_muted
+                )
+            )
+        }
+    }
+
+    private fun refreshConsoleView() {
+        if (_binding == null || !::consoleAdapter.isInitialized) return
+        displayedEntries.clear()
+        val filtered = when (consoleFilter) {
+            "all" -> consoleEntries
+            else -> consoleEntries.filter { it.type == consoleFilter }
+        }
+        displayedEntries.addAll(filtered)
+        consoleAdapter.notifyDataSetChanged()
+        binding.tvConsoleEmpty.visibility = if (displayedEntries.isEmpty()) View.VISIBLE else View.GONE
+        binding.recyclerConsole.visibility = if (displayedEntries.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun updateConsoleCount() {
+        val errors = consoleEntries.sumOf { if (it.type == "error") it.count else 0 }
+        val warns = consoleEntries.sumOf { if (it.type == "warn") it.count else 0 }
+        binding.badgeErrors.apply {
+            text = errors.toString()
+            visibility = if (errors > 0) View.VISIBLE else View.GONE
+        }
+        binding.badgeWarnings.apply {
+            text = warns.toString()
+            visibility = if (warns > 0) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun exportAndShareConsole() {
+        if (consoleEntries.isEmpty()) {
+            Toast.makeText(requireContext(), "Console vazio — nada para exportar", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val ctx = requireContext()
+            val tsFmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+            val fileFmt = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
+            val now = java.util.Date()
+
+            val header = buildString {
+                append("JuLogic Studio — Registos do Console\n")
+                append("Projeto: ${currentProjectName ?: "(sem nome)"}\n")
+                append("Exportado em: ${tsFmt.format(now)}\n")
+                append("Total de entradas: ${consoleEntries.size}\n")
+                append("----------------------------------------\n")
+            }
+            val body = consoleEntries.joinToString("\n") { e ->
+                val level = when (e.type) {
+                    "error" -> "ERRO "
+                    "warn"  -> "AVISO"
+                    "info"  -> "INFO "
+                    else    -> "LOG  "
+                }
+                val suffix = if (e.count > 1) " (\u00D7${e.count})" else ""
+                "[${tsFmt.format(java.util.Date(e.timestamp))}] [$level] ${e.message}$suffix"
+            }
+
+            val dir = java.io.File(ctx.externalCacheDir ?: ctx.cacheDir, "logs").apply { mkdirs() }
+            val file = java.io.File(dir, "console_${fileFmt.format(now)}.txt")
+            file.writeText(header + body, Charsets.UTF_8)
+
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                ctx, "${ctx.packageName}.fileprovider", file
+            )
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Registos do Console — JuLogic Studio")
+                putExtra(Intent.EXTRA_TEXT, "Registos exportados a ${tsFmt.format(now)}")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(share, "Partilhar registos do console"))
+        } catch (e: Exception) {
+            logError("exportAndShareConsole", e)
+            Toast.makeText(requireContext(), "Falha ao exportar: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+
+    // endregion
+
+    // region — Editor
+
+    private fun setupEditor() {
+        logDebug("setupEditor: creating dynamic IntelliSense adapter")
+        suggestionAdapter = TagSuggestionAdapter(requireContext(), emptyList())
+        binding.editCode.setAdapter(suggestionAdapter)
+        binding.editCode.threshold = 1
+
+        // When user selects a suggestion: replace the "typed" portion with the
+        // suggestion's `insertion` template (▮ marks final caret position).
+        binding.editCode.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            val selected = suggestionAdapter.getItem(position) ?: return@OnItemClickListener
+            val currentFile = files.getOrNull(activeFileIndex) ?: return@OnItemClickListener
+            val text = binding.editCode.text?.toString() ?: return@OnItemClickListener
+            val cursor = binding.editCode.selectionStart.coerceIn(0, text.length)
+            val beforeCursor = text.substring(0, cursor)
+
+            val syntaxCtx = highlighter.contextAt(text, cursor)
+            val typedLen = if (syntaxCtx?.lang == Lang.PHP) {
+                PhpSuggestions.typedLength(beforeCursor)
+            } else {
+                computeTypedLength(beforeCursor, effectiveType(syntaxCtx, currentFile.type))
+            }
+            val replaceFrom = cursor - typedLen
+
+            val rawInsertion = selected.insertion
+            val caretMarker = IntelliSense.CARET
+            val caretIdx = rawInsertion.indexOf(caretMarker)
+            val insertion = if (caretIdx >= 0) rawInsertion.replace(caretMarker, "") else rawInsertion
+            val finalCaret = if (caretIdx >= 0) replaceFrom + caretIdx else replaceFrom + insertion.length
+
+            isInternalTextChange = true
+            try {
+                binding.editCode.text?.replace(replaceFrom, cursor, insertion)
+                binding.editCode.setSelection(finalCaret.coerceAtMost(binding.editCode.text?.length ?: 0))
+            } catch (t: Throwable) {
+                logError("onItemClick.replace", t)
+            } finally {
+                isInternalTextChange = false
+            }
+
+            files[activeFileIndex].content = binding.editCode.text.toString()
+            applySyntaxHighlighting()
+            scheduleAutoRun()
+            scheduleAutoSave()
+        }
+
+        // Tab key → try to expand Emmet abbreviation in HTML files.
+        binding.editCode.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_TAB) {
+                val file = files.getOrNull(activeFileIndex)
+                val editable = binding.editCode.text
+                val syntaxCtx = if (editable != null) highlighter.contextAt(editable, binding.editCode.selectionStart) else null
+                val type = if (file != null) effectiveType(syntaxCtx, file.type) else null
+                if (type == FileType.HTML && syntaxCtx?.region != Region.COMMENT && tryExpandEmmet()) {
+                    return@setOnKeyListener true
+                }
+            }
+            false
+        }
+
+
+        // Regista TODA a alteração de texto (incluindo as internas): o realce incremental
+        // precisa de saber exactamente o que mudou. Tem de ficar registado antes do watcher abaixo.
+        binding.editCode.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                highlighter.noteEdit(start, before, count)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        binding.editCode.onScrolled = { scheduleHighlight(60L) }
+
+        binding.editCode.addTextChangedListener(object : TextWatcher {
+            private var beforeText = ""
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                if (!isInternalTextChange) beforeText = s?.toString() ?: ""
+            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (isInternalTextChange) return
+                val text = s?.toString() ?: return
+                val cursor = (start + count).coerceIn(0, text.length)
+                if (cursor <= 0) return
+
+                val file = files.getOrNull(activeFileIndex) ?: return
+                val syntaxCtx = highlighter.contextAt(text, cursor)
+                val fileType = effectiveType(syntaxCtx, file.type)
+                val lastChar = text[cursor - 1]
+
+                // Auto-close: only on single-char insert (not paste/delete)
+                if (before == 0 && count == 1) {
+                    tryAutoClose(lastChar, cursor, fileType)
+                }
+
+                // Refresh suggestions based on current context.
+                refreshContextualSuggestions(text.substring(0, cursor), fileType, lastChar, text, syntaxCtx)
+            }
+            override fun afterTextChanged(s: Editable?) {
+                if (isInternalTextChange) return
+                hasUnsavedChanges = true
+                val text = s?.toString() ?: ""
+                undoStack.add(Pair(activeFileIndex, beforeText))
+                redoStack.clear()
+                val currentFile = files.getOrNull(activeFileIndex) ?: return
+                currentFile.content = text
+                scheduleHighlight()
+                scheduleAutoRun()
+                scheduleAutoSave()
+            }
+        })
+        loadActiveFileInEditor()
+    }
+
+    /**
+     * Computes how many characters before the cursor belong to the "currently
+     * typed token" that should be replaced when a suggestion is accepted.
+     */
+    private fun computeTypedLength(beforeCursor: String, fileType: FileType): Int {
+        return when (fileType) {
+            FileType.HTML -> {
+                val ctx = IntelliSense.detectHtmlContext(beforeCursor)
+                when (ctx.ctx) {
+                    IntelliSense.HtmlCtx.TAG_NAME -> ctx.typed.length + 1 // +1 for the '<'
+                    IntelliSense.HtmlCtx.ATTR_NAME -> ctx.typed.length
+                    IntelliSense.HtmlCtx.ATTR_VALUE -> ctx.typed.length
+                    IntelliSense.HtmlCtx.TEXT -> ctx.typed.length
+                }
+            }
+            FileType.CSS -> {
+                val (cssCtx, _) = IntelliSense.detectCssContext(beforeCursor)
+                when (cssCtx) {
+                    IntelliSense.CssCtx.SELECTOR ->
+                        beforeCursor.takeLastWhile { !it.isWhitespace() && it !in "{},;" }.length
+                    IntelliSense.CssCtx.PROPERTY ->
+                        beforeCursor.takeLastWhile { it.isLetterOrDigit() || it == '-' }.length
+                    IntelliSense.CssCtx.VALUE ->
+                        beforeCursor.takeLastWhile { it.isLetterOrDigit() || it == '-' || it == '#' || it == '.' }.length
+                }
+            }
+            FileType.JS -> {
+                val member = IntelliSense.detectJsMember(beforeCursor)
+                if (member != null) member.second.length
+                else beforeCursor.takeLastWhile { it.isLetterOrDigit() || it == '_' || it == '$' }.length
+            }
+            FileType.TEXT -> 0
+        }
+    }
+
+    /**
+     * Recomputes the suggestion list for the current cursor context and shows
+     * the dropdown if there's anything relevant.
+     */
+    private fun refreshContextualSuggestions(
+        beforeCursor: String,
+        fileType: FileType,
+        lastChar: Char,
+        currentText: String,
+        syntaxCtx: SyntaxContext? = null
+    ) {
+        if (suppressAutocomplete) return
+        // Sem sugestões dentro de comentários e strings (JS/CSS/PHP/JSON)
+        if (syntaxCtx != null && syntaxCtx.region != Region.CODE) {
+            try { binding.editCode.dismissDropDown() } catch (_: Exception) {}
+            return
+        }
+        val isPhp = syntaxCtx != null && syntaxCtx.lang == Lang.PHP
+        val items: List<SuggestionItem> = try {
+            if (isPhp) {
+                PhpSuggestions.suggest(beforeCursor, currentText)
+            } else when (fileType) {
+                FileType.HTML -> IntelliSense.suggestForHtml(beforeCursor)
+                FileType.CSS -> IntelliSense.suggestForCss(
+                    beforeCursor = beforeCursor,
+                    htmlSources = files.filter { it.type == FileType.HTML }.map { it.content },
+                    existingCss = files.mapIndexed { index, file ->
+                        if (index == activeFileIndex) currentText else file.content
+                    }.filterIndexed { index, _ -> files[index].type == FileType.CSS }
+                )
+                FileType.JS -> IntelliSense.suggestForJs(beforeCursor)
+                FileType.TEXT -> emptyList<SuggestionItem>()
+            }
+        } catch (t: Throwable) {
+            logError("refreshContextualSuggestions", t)
+            return
+        }
+
+        if (items.isEmpty()) {
+            try { binding.editCode.dismissDropDown() } catch (_: Exception) {}
+            return
+        }
+
+        // Decide whether to actually pop the dropdown. Avoid popping for plain text
+        // or whitespace where there's nothing useful to filter against.
+        val shouldShow = if (isPhp) {
+            lastChar.isLetterOrDigit() || lastChar == '_' || lastChar == '$'
+        } else when (fileType) {
+            FileType.HTML -> {
+                val ctx = IntelliSense.detectHtmlContext(beforeCursor)
+                ctx.ctx != IntelliSense.HtmlCtx.TEXT &&
+                    (lastChar == '<' || lastChar == ' ' || lastChar == '"' || lastChar == '\'' ||
+                        lastChar == '=' || lastChar.isLetterOrDigit() || lastChar == '-')
+            }
+                FileType.CSS -> {
+                    val cssContext = IntelliSense.detectCssContext(beforeCursor).first
+                    when (cssContext) {
+                        IntelliSense.CssCtx.SELECTOR -> lastChar == '#' || lastChar == '.' ||
+                            lastChar == ':' || lastChar == '*' || lastChar == '>' || lastChar == '+' ||
+                            lastChar == '~' || lastChar == '[' || lastChar == ']' || lastChar.isLetterOrDigit() ||
+                            lastChar == '-' || lastChar == ' ' || lastChar == '\n' || lastChar == '}'
+                        IntelliSense.CssCtx.PROPERTY -> lastChar == ':' || lastChar == ';' || lastChar == '{' ||
+                            lastChar == '\n' || lastChar.isLetterOrDigit() || lastChar == '-' || lastChar == ' '
+                        IntelliSense.CssCtx.VALUE -> lastChar == ':' || lastChar == ';' || lastChar == '{' ||
+                            lastChar == '\n' || lastChar.isLetterOrDigit() || lastChar == '-' || lastChar == ' '
+                    }
+                }
+            FileType.JS -> lastChar == '.' || lastChar.isLetterOrDigit() || lastChar == '_' || lastChar == '$'
+            FileType.TEXT -> false
+        }
+        if (!shouldShow) {
+            try { binding.editCode.dismissDropDown() } catch (_: Exception) {}
+            return
+        }
+
+        suggestionAdapter.setItems(items)
+        safeShowSuggestions()
+    }
+
+    /**
+     * Auto-close brackets, quotes and HTML tags when user types a single char.
+     * Inserts the closing pair AFTER the cursor and keeps cursor where it is.
+     */
+    private fun tryAutoClose(typed: Char, cursorPos: Int, fileType: FileType) {
+        try {
+            val editable = binding.editCode.text ?: return
+            val text = editable.toString()
+            val nextChar = if (cursorPos < text.length) text[cursorPos] else ' '
+
+            val pairs = mapOf('(' to ')', '[' to ']', '{' to '}', '"' to '"', '\'' to '\'')
+
+            pairs[typed]?.let { close ->
+                if (typed == '"' || typed == '\'') {
+                    val prev = if (cursorPos - 2 >= 0) text[cursorPos - 2] else ' '
+                    if (prev.isLetterOrDigit()) return
+                    if (nextChar == typed) return
+                }
+                if (nextChar.isLetterOrDigit()) return
+                insertAtCursor(close.toString(), cursorPos)
+                return
+            }
+
+            // HTML tag auto-close on '>'
+            if (fileType == FileType.HTML && typed == '>') {
+                val openIdx = text.lastIndexOf('<', cursorPos - 2)
+                if (openIdx < 0) return
+                // Ensure no '>' between openIdx and cursor (already-closed tag)
+                if (text.substring(openIdx + 1, cursorPos - 1).contains('>')) return
+                val inner = text.substring(openIdx + 1, cursorPos - 1)
+                if (inner.isEmpty()) return
+                if (inner.startsWith("/") || inner.startsWith("!") || inner.startsWith("?")) return
+                if (inner.endsWith("/")) return
+                val tagMatch = Regex("^([a-zA-Z][a-zA-Z0-9-]*)").find(inner) ?: return
+                val tag = tagMatch.value
+                val voidTags = setOf(
+                    "area", "base", "br", "col", "embed", "hr", "img", "input",
+                    "link", "meta", "param", "source", "track", "wbr"
+                )
+                if (tag.lowercase() in voidTags) return
+                insertAtCursor("</$tag>", cursorPos)
+            }
+        } catch (t: Throwable) {
+            logError("tryAutoClose", t)
+        }
+    }
+
+    private fun insertAtCursor(insertion: String, cursorPos: Int) {
+        val editable = binding.editCode.text ?: return
+        isInternalTextChange = true
+        try {
+            editable.insert(cursorPos, insertion)
+            binding.editCode.setSelection(cursorPos)
+        } catch (t: Throwable) {
+            logError("insertAtCursor", t)
+        } finally {
+            isInternalTextChange = false
+        }
+    }
+
+    /**
+     * Try to expand the Emmet abbreviation immediately before the cursor.
+     * Returns true if expansion happened (Tab key should be consumed).
+     */
+    private fun tryExpandEmmet(): Boolean {
+        return try {
+            val text = binding.editCode.text?.toString() ?: return false
+            val cursor = binding.editCode.selectionStart.coerceIn(0, text.length)
+            if (cursor <= 0) return false
+            val before = text.substring(0, cursor)
+            // Token = run of non-whitespace, no '<' or '>' before the cursor.
+            val token = before.takeLastWhile { !it.isWhitespace() && it != '<' && it != '>' }
+            if (token.isBlank()) return false
+            val expanded = Emmet.expand(token) ?: return false
+
+            // Preserve indent of current line for multi-line output.
+            val lineStart = before.lastIndexOf('\n') + 1
+            val baseIndent = text.substring(lineStart, cursor - token.length)
+                .takeWhile { it == ' ' || it == '\t' }
+            val finalText = expanded.lineSequence()
+                .mapIndexed { i, l -> if (i == 0) l else baseIndent + l }
+                .joinToString("\n")
+
+            try { binding.editCode.dismissDropDown() } catch (_: Exception) {}
+            isInternalTextChange = true
+            try {
+                binding.editCode.text?.replace(cursor - token.length, cursor, finalText)
+                val newPos = (cursor - token.length + finalText.length)
+                    .coerceAtMost(binding.editCode.text?.length ?: 0)
+                binding.editCode.setSelection(newPos)
+            } finally {
+                isInternalTextChange = false
+            }
+            files[activeFileIndex].content = binding.editCode.text.toString()
+            applySyntaxHighlighting()
+            scheduleAutoRun()
+            scheduleAutoSave()
+            true
+        } catch (t: Throwable) {
+            logError("tryExpandEmmet", t)
+            false
+        }
+    }
+
+    private fun updateAutocompleteAdapter() {
+        // Single dynamic adapter — items are swapped per cursor context.
+        if (::suggestionAdapter.isInitialized) {
+
+            binding.editCode.setAdapter(suggestionAdapter)
+        }
+    }
+
+    private fun scheduleHighlight(delayMs: Long = 150L) {
+        val b = _binding ?: return
+        highlightRunnable?.let { b.editCode.removeCallbacks(it) }
+        val runnable = Runnable { applySyntaxHighlighting() }
+        highlightRunnable = runnable
+        b.editCode.postDelayed(runnable, delayMs)
+    }
+
+    /**
+     * Aplica o realce à zona visível. O estado dos lexers é incremental (ver EditorHighlighter),
+     * por isso não há limite de tamanho do ficheiro.
+     */
+    private fun applySyntaxHighlighting(retry: Boolean = true) {
+        val b = _binding ?: return
+        val editable = b.editCode.text ?: return
+        if (files.getOrNull(activeFileIndex) == null) {
+            logDebug("applySyntaxHighlighting aborted: invalid activeFileIndex=$activeFileIndex, files=${files.size}")
+            return
+        }
+        val visible = b.editCode.visibleOffsets()
+        val from = visible?.first ?: 0
+        val to = visible?.second ?: minOf(editable.length, 6000)
+        isInternalTextChange = true
+        b.editCode.beginBatchEdit()
+        try {
+            highlighter.highlight(editable, from, to)
+        } catch (t: Throwable) {
+            logError("applySyntaxHighlighting", t)
+        } finally {
+            b.editCode.endBatchEdit()
+            isInternalTextChange = false
+        }
+        // O layout ainda pode não existir (acabou de carregar o ficheiro): tenta uma vez mais
+        if (visible == null && retry) b.editCode.post { applySyntaxHighlighting(retry = false) }
+    }
+
+    /** Tipo "efectivo" no cursor: dentro de <script> é JS, dentro de <style> é CSS, etc. */
+    private fun effectiveType(ctx: SyntaxContext?, fallback: FileType): FileType {
+        if (ctx == null) return fallback
+        return when (ctx.lang) {
+            Lang.HTML -> FileType.HTML
+            Lang.CSS -> FileType.CSS
+            Lang.JS -> FileType.JS
+            Lang.PHP, Lang.JSON, Lang.PLAIN -> FileType.TEXT
+        }
+    }
+
+    // region — Tema do editor
+
+    private fun setupThemePicker() {
+        editorTheme = EditorThemes.byId(
+            requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_EDITOR_THEME, null)
+        )
+        applyEditorTheme()
+        binding.navBtnTheme.setOnClickListener { showThemeDialog() }
+    }
+
+    private fun applyEditorTheme() {
+        val b = _binding ?: return
+        highlighter.setTheme(editorTheme)
+        b.editCode.applyTheme(editorTheme)
+        b.editorContainer.setBackgroundColor(editorTheme.background)
+        b.tvThemeName.text = editorTheme.name
+        scheduleHighlight(0L)
+    }
+
+    private fun showThemeDialog() {
+        val themes = EditorThemes.ALL
+        val names = themes.map { it.name }.toTypedArray()
+        val current = themes.indexOfFirst { it.id == editorTheme.id }.coerceAtLeast(0)
+        AlertDialog.Builder(requireContext())
+            .setTitle("Tema do editor")
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                editorTheme = themes[which]
+                requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_EDITOR_THEME, editorTheme.id).apply()
+                applyEditorTheme()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // endregion
+
+    private fun safeShowSuggestions() {
+        if (suppressAutocomplete || !isAdded || _binding == null) {
+            logDebug("safeShowSuggestions skipped: suppress=$suppressAutocomplete, isAdded=$isAdded, binding=${_binding != null}")
+            return
+        }
+        binding.editCode.post {
+            if (
+                suppressAutocomplete ||
+                !isAdded ||
+                view == null ||
+                !binding.editCode.isAttachedToWindow ||
+                !binding.editCode.hasWindowFocus() ||
+                binding.editCode.adapter == null ||
+                binding.editCode.windowToken == null ||
+                binding.editCode.text == null ||
+                !binding.editCode.enoughToFilter() ||
+                binding.editCode.isPopupShowing
+            ) {
+                logDebug(
+                    "safeShowSuggestions aborted: attached=${binding.editCode.isAttachedToWindow}, focus=${binding.editCode.hasWindowFocus()}, " +
+                        "adapter=${binding.editCode.adapter != null}, windowToken=${binding.editCode.windowToken != null}, " +
+                        "enoughToFilter=${binding.editCode.enoughToFilter()}, popup=${binding.editCode.isPopupShowing}"
+                )
+                return@post
+            }
+
+            try {
+                logDebug("safeShowSuggestions: showDropDown")
+                binding.editCode.showDropDown()
+            } catch (e: Exception) {
+                logError("safeShowSuggestions.showDropDown", e)
+            }
+        }
+    }
+
+    private fun loadActiveFileInEditor() {
+        val currentFile = files.getOrNull(activeFileIndex) ?: run {
+            logDebug("loadActiveFileInEditor aborted: invalid activeFileIndex=$activeFileIndex, files=${files.size}")
+            return
+        }
+        logDebug("loadActiveFileInEditor: file=${currentFile.name}, type=${currentFile.type}, length=${currentFile.content.length}")
+        updateHeader()
+        highlighter.setLanguageFor(currentFile.name)
+        suppressAutocomplete = true
+        isInternalTextChange = true
+        try {
+            binding.editCode.dismissDropDown()
+            binding.editCode.setAdapter(null)
+            binding.editCode.setText(currentFile.content, false)
+            binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
+        } catch (t: Throwable) {
+            logError("loadActiveFileInEditor.setText(${currentFile.name})", t)
+            throw t
+        } finally {
+            isInternalTextChange = false
+        }
+        // Apply syntax highlighting after loading and only then restore autocomplete
+        binding.editCode.post {
+            if (_binding == null) {
+                logDebug("loadActiveFileInEditor.post ignored: binding null")
+                return@post
+            }
+            try {
+                updateAutocompleteAdapter()
+                applySyntaxHighlighting()
+            } catch (t: Throwable) {
+                logError("loadActiveFileInEditor.post(${currentFile.name})", t)
+                throw t
+            } finally {
+                suppressAutocomplete = false
+            }
+            if (currentFile.type == FileType.CSS) {
+                val text = binding.editCode.text?.toString().orEmpty()
+                val cursor = binding.editCode.selectionStart.coerceIn(0, text.length)
+                val beforeCursor = text.substring(0, cursor)
+                if (IntelliSense.detectCssContext(beforeCursor).first == IntelliSense.CssCtx.SELECTOR) {
+                    refreshContextualSuggestions(
+                        beforeCursor = beforeCursor,
+                        fileType = FileType.CSS,
+                        lastChar = beforeCursor.lastOrNull() ?: '\n',
+                        currentText = text
+                    )
+                }
+            }
+        }
+        updateUndoRedoState()
+    }
+
+    private fun saveCurrentFile() {
+        if (activeFileIndex < files.size) {
+            files[activeFileIndex].content = binding.editCode.text.toString()
+        }
+    }
+
+    private fun scheduleAutoRun() {
+        if (!autoRun) return
+        autoRunRunnable?.let { binding.editCode.removeCallbacks(it) }
+        autoRunRunnable = Runnable { refreshPreview() }
+        binding.editCode.postDelayed(autoRunRunnable!!, 800)
+    }
+
+    // endregion
+
+    // region — Undo / Redo
+
+    private fun performUndo() {
+        if (undoStack.isEmpty()) return
+        val (fileIdx, content) = undoStack.removeLast()
+        redoStack.add(Pair(fileIdx, files[fileIdx].content))
+        files[fileIdx].content = content
+        if (fileIdx == activeFileIndex) {
+            suppressAutocomplete = true
+            isInternalTextChange = true
+            binding.editCode.dismissDropDown()
+            binding.editCode.setText(content, false)
+            binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
+            isInternalTextChange = false
+            binding.editCode.post { suppressAutocomplete = false }
+        }
+        updateUndoRedoState()
+        scheduleAutoRun()
+        scheduleAutoSave()
+    }
+
+    private fun performRedo() {
+        if (redoStack.isEmpty()) return
+        val (fileIdx, content) = redoStack.removeLast()
+        undoStack.add(Pair(fileIdx, files[fileIdx].content))
+        files[fileIdx].content = content
+        if (fileIdx == activeFileIndex) {
+            suppressAutocomplete = true
+            isInternalTextChange = true
+            binding.editCode.dismissDropDown()
+            binding.editCode.setText(content, false)
+            binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
+            isInternalTextChange = false
+            binding.editCode.post { suppressAutocomplete = false }
+        }
+        updateUndoRedoState()
+        scheduleAutoRun()
+        scheduleAutoSave()
+    }
+
+    private fun updateUndoRedoState() {
+        binding.btnToolbarUndo.isEnabled = undoStack.isNotEmpty()
+        binding.btnToolbarRedo.isEnabled = redoStack.isNotEmpty()
+        binding.btnToolbarUndo.alpha = if (undoStack.isNotEmpty()) 1f else 0.3f
+        binding.btnToolbarRedo.alpha = if (redoStack.isNotEmpty()) 1f else 0.3f
+    }
+
+    // endregion
+
+    // region — Toolbar Actions
+
+    private fun setupToolbar() {
+        binding.btnMenu.setOnClickListener {
+            updateHeader()
+            binding.drawerLayout.openDrawer(binding.navDrawer)
+        }
+        binding.btnRun.setOnClickListener {
+            saveCurrentFile()
+            // Ecrã inteiro: o conteúdo é servido pela sessão publicada (sem limite de tamanho do Intent)
+            val target = previewTargetPath()
+            if (target == null) {
+                Toast.makeText(requireContext(), "Este projeto não tem nenhuma página HTML", Toast.LENGTH_SHORT).show()
+            } else {
+                val session = publishPreviewSession()
+                val intent = android.content.Intent(requireContext(), PreviewActivity::class.java)
+                    .putExtra(PreviewActivity.EXTRA_URL, session.urlFor(target))
+                startActivity(intent)
+            }
+        }
+
+        binding.btnNewFile.setOnClickListener { showNewFileDialog() }
+        binding.btnSave.setOnClickListener { saveProjectToStorageAction() }
+        binding.btnCloseProject.setOnClickListener { closeProject() }
+
+        // View toggle
+        binding.btnViewEditor.setOnClickListener { showView("editor") }
+        binding.btnViewPreview.setOnClickListener { showView("preview") }
+        binding.btnViewSplit.setOnClickListener { showView("split") }
+
+        showView("split")
+    }
+
+    private fun setupEditorToolbar() {
+        binding.btnToolbarUndo.setOnClickListener { performUndo() }
+        binding.btnToolbarRedo.setOnClickListener { performRedo() }
+        binding.btnToolbarCopy.setOnClickListener {
+            val sel = binding.editCode.text?.substring(
+                binding.editCode.selectionStart,
+                binding.editCode.selectionEnd
+            ) ?: ""
+            if (sel.isNotEmpty()) {
+                val clip = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clip.setPrimaryClip(ClipData.newPlainText("code", sel))
+                Toast.makeText(requireContext(), "Copiado!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnToolbarIndent.setOnClickListener { insertAtCursor("  ") }
+        binding.btnToolbarOutdent.setOnClickListener {
+            val text = binding.editCode.text?.toString() ?: return@setOnClickListener
+            val cursor = binding.editCode.selectionStart
+            val lineStart = text.lastIndexOf('\n', cursor - 1) + 1
+            if (text.substring(lineStart).startsWith("  ")) {
+                isInternalTextChange = true
+                binding.editCode.text?.delete(lineStart, lineStart + 2)
+                isInternalTextChange = false
+                files[activeFileIndex].content = binding.editCode.text.toString()
+                scheduleAutoRun()
+                scheduleAutoSave()
+            }
+        }
+        binding.btnToolbarTag.setOnClickListener { insertAtCursor("<>") }
+        binding.btnToolbarBrace.setOnClickListener { insertAtCursor("{}") }
+        binding.btnToolbarParen.setOnClickListener { insertAtCursor("()") }
+        binding.btnToolbarQuote.setOnClickListener { insertAtCursor("\"\"") }
+    }
+
+    private fun insertAtCursor(text: String) {
+        val start = binding.editCode.selectionStart
+        binding.editCode.text?.insert(start, text)
+        if (text.length == 2) {
+            binding.editCode.setSelection(start + 1)
+        }
+    }
+
+    private fun showView(mode: String) {
+        binding.btnViewEditor.isSelected = mode == "editor"
+        binding.btnViewPreview.isSelected = mode == "preview"
+        binding.btnViewSplit.isSelected = mode == "split"
+
+        when (mode) {
+            "editor" -> {
+                binding.editorContainer.visibility = View.VISIBLE
+                binding.previewContainer.visibility = View.GONE
+            }
+            "preview" -> {
+                binding.editorContainer.visibility = View.GONE
+                binding.previewContainer.visibility = View.VISIBLE
+            }
+            "split" -> {
+                binding.editorContainer.visibility = View.VISIBLE
+                binding.previewContainer.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    // endregion
+
+    // region — Editor v2: cabeçalho, barra de estado, símbolos e REPL
+
+    /** Actualiza nome do projecto, ficheiro activo, linguagem e cartão da gaveta. */
+    private fun updateHeader() {
+        val b = _binding ?: return
+        val file = files.getOrNull(activeFileIndex)
+        val projectLabel = currentProjectName ?: "Projeto sem nome"
+        b.tvProjectName.text = projectLabel
+        b.tvActiveFile.text = file?.name.orEmpty()
+        b.tvStatusLang.text = file?.languageLabel.orEmpty()
+        b.tvDrawerProjectName.text = projectLabel
+        val count = if (files.size == 1) "1 ficheiro" else "${files.size} ficheiros"
+        val kinds = files.map { it.languageLabel }.distinct().joinToString(", ")
+        b.tvDrawerProjectMeta.text = if (kinds.isEmpty()) count else "$count · $kinds"
+    }
+
+    private fun updateSavedIndicator() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        if (hasUnsavedChanges) {
+            b.tvStatusSaved.text = "● Por guardar"
+            b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.console_warn))
+        } else {
+            b.tvStatusSaved.text = "Sem alterações"
+            b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
+        }
+    }
+
+    private fun setupStatusBar() {
+        binding.editCode.onCursorChanged = { line, col ->
+            _binding?.tvStatusCursor?.text = "Lin $line, Col $col"
+        }
+        // Posição inicial (a selecção já foi definida antes de o callback existir)
+        binding.editCode.post {
+            val b = _binding ?: return@post
+            val (line, col) = b.editCode.cursorPosition()
+            b.tvStatusCursor.text = "Lin $line, Col $col"
+        }
+        updateSavedIndicator()
+    }
+
+    /** Liga todos os botões da barra de símbolos que tenham android:tag. */
+    private fun setupSymbolKeys() {
+        val bar = binding.symbolBar
+        for (i in 0 until bar.childCount) {
+            val child = bar.getChildAt(i)
+            val symbol = child.tag as? String ?: continue
+            child.setOnClickListener { insertSymbol(symbol) }
+        }
+    }
+
+    private fun insertSymbol(raw: String) {
+        val editor = binding.editCode
+        val editable = editor.text ?: return
+        val start = editor.selectionStart.coerceAtLeast(0)
+        val end = editor.selectionEnd.coerceAtLeast(start)
+        val text = if (raw == "TAB") "  " else raw
+        editable.replace(start, end, text)
+        editor.setSelection((start + text.length).coerceAtMost(editable.length))
+    }
+
+    private fun setupConsoleRepl() {
+        fun submit() {
+            val code = binding.editConsoleInput.text?.toString()?.trim().orEmpty()
+            if (code.isNotEmpty()) {
+                binding.editConsoleInput.setText("")
+                evaluateInPreview(code)
+            }
+        }
+        binding.btnConsoleRun.setOnClickListener { submit() }
+        binding.editConsoleInput.setOnEditorActionListener { _, actionId, event ->
+            val isEnter = event != null &&
+                event.keyCode == KeyEvent.KEYCODE_ENTER &&
+                event.action == KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_SEND || isEnter) {
+                submit()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    /**
+     * Executa uma expressão no contexto global da página em pré-visualização.
+     * Usa eval indirecto, por isso vê as variáveis let/const/function declaradas
+     * ao nível global dos scripts do projecto.
+     */
+    private fun evaluateInPreview(code: String) {
+        val capture = ConsoleCapture()
+        capture.onConsoleMessage("info", "› $code")
+        val errorTag = "@@ERR@@"
+        val js = "(function(){try{var r=(0,eval)(" + JSONObject.quote(code) + ");" +
+            "if(r===undefined)return 'undefined';" +
+            "if(typeof r==='function')return String(r);" +
+            "if(typeof r==='object'&&r!==null){try{return JSON.stringify(r,null,2)}catch(e){return String(r)}}" +
+            "return String(r)}catch(e){return '" + errorTag + "'+(e&&e.message?e.message:String(e))}})()"
+        binding.webviewPreview.evaluateJavascript(js) { raw ->
+            val result = try {
+                JSONTokener(raw ?: "null").nextValue()?.toString() ?: "null"
+            } catch (_: Exception) {
+                raw.orEmpty()
+            }
+            if (result.startsWith(errorTag)) {
+                capture.onConsoleMessage("error", result.removePrefix(errorTag))
+            } else {
+                capture.onConsoleMessage("log", result)
+            }
+        }
+    }
+
+    // endregion
+
+    // region — Pastas: separadores abertos, explorador e gravação segura
+
+    /** Grava o projeto em disco sem nunca apagar o que a app não conhecia. */
+    private fun persistToDisk(name: String): File {
+        val known: Set<String> = if (name == currentProjectName) knownOnDisk else emptySet<String>()
+        val outcome = ProjectManager.saveProject(name, files.toList(), folders.toSet(), assets.toSet(), known)
+        knownOnDisk = outcome.knownOnDisk
+        return outcome.dir
+    }
+
+    private fun stringSetToJson(set: Set<String>): String {
+        val arr = JSONArray()
+        for (item in set) arr.put(item)
+        return arr.toString()
+    }
+
+    private fun readStringSet(key: String): Set<String> {
+        val json = prefs.getString(key, null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(json)
+            val out = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) out.add(arr.getString(i))
+            out
+        } catch (e: Exception) {
+            logError("readStringSet($key)", e)
+            emptySet()
+        }
+    }
+
+    private fun expandAncestors(path: String) {
+        expandedFolders.addAll(ProjectPaths.ancestors(path))
+    }
+
+    /** Separadores = ficheiros abertos. Fechar um separador NÃO apaga o ficheiro. */
+    private fun refreshTabs() {
+        val active = files.getOrNull(activeFileIndex)
+        openFileIds.retainAll(files.map { it.id }.toSet())
+        if (active != null && active.id !in openFileIds) openFileIds.add(active.id)
+        val openFiles = openFileIds.mapNotNull { id -> files.firstOrNull { it.id == id } }
+        val tabIndex = openFiles.indexOfFirst { it.id == active?.id }.coerceAtLeast(0)
+        fileTabAdapter.submitList(openFiles, tabIndex)
+        refreshExplorer()
+    }
+
+    private fun openFile(file: ProjectFile) {
+        val idx = files.indexOfFirst { it.id == file.id }
+        if (idx < 0) return
+        if (idx != activeFileIndex) saveCurrentFile()
+        activeFileIndex = idx
+        if (file.id !in openFileIds) openFileIds.add(file.id)
+        expandAncestors(file.name)
+        refreshTabs()
+        loadActiveFileInEditor()
+    }
+
+    private fun closeTab(file: ProjectFile) {
+        if (openFileIds.size <= 1) return
+        val pos = openFileIds.indexOf(file.id)
+        if (pos < 0) return
+        saveCurrentFile()
+        val wasActive = files.getOrNull(activeFileIndex)?.id == file.id
+        openFileIds.removeAt(pos)
+        if (wasActive) {
+            val nextId = openFileIds.getOrNull((pos - 1).coerceAtLeast(0)) ?: openFileIds.first()
+            activeFileIndex = files.indexOfFirst { it.id == nextId }.coerceAtLeast(0)
+            refreshTabs()
+            loadActiveFileInEditor()
+        } else {
+            refreshTabs()
+        }
+        scheduleAutoSave()
+    }
+
+    /** Depois de criar/renomear/mover/eliminar: o disco já não corresponde ao modelo. */
+    private fun onStructureChanged() {
+        undoStack.clear()
+        redoStack.clear()
+        updateUndoRedoState()
+        hasUnsavedChanges = true
+        refreshTabs()
+        scheduleAutoSave()
+        scheduleAutoRun()
+    }
+
+    private fun setupExplorer() {
+        binding.btnExplorerNewFile.setOnClickListener { showNewFileDialog() }
+        binding.btnExplorerNewFolder.setOnClickListener { showNewFolderDialog() }
+        refreshExplorer()
+    }
+
+    private fun refreshExplorer() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val container = b.explorerContainer
+        container.removeAllViews()
+        val inflater = LayoutInflater.from(ctx)
+        val density = resources.displayMetrics.density
+        val activeId = files.getOrNull(activeFileIndex)?.id
+        val rows = ProjectTree.flatten(files, folders, assets, expandedFolders)
+
+        for (node in rows) {
+            val row = inflater.inflate(R.layout.item_tree_node, container, false)
+            row.setPaddingRelative(((6 + node.depth * 14) * density).toInt(), 0, 0, 0)
+            val chevron = row.findViewById<ImageView>(R.id.iv_tree_chevron)
+            val icon = row.findViewById<ImageView>(R.id.iv_tree_icon)
+            val name = row.findViewById<TextView>(R.id.tv_tree_name)
+            val more = row.findViewById<View>(R.id.btn_tree_more)
+            name.text = node.name
+
+            val nodeFile = node.file
+            if (node.isFolder) {
+                val open = node.path in expandedFolders
+                chevron.setImageResource(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right)
+                chevron.visibility = View.VISIBLE
+                icon.setImageResource(R.drawable.ic_folder)
+                icon.setColorFilter(ContextCompat.getColor(ctx, R.color.text_muted))
+            } else {
+                chevron.visibility = View.INVISIBLE
+                icon.setImageResource(R.drawable.ic_dot)
+                val dot = when {
+                    nodeFile == null -> R.color.text_dim
+                    nodeFile.type == FileType.HTML -> R.color.dot_html
+                    nodeFile.type == FileType.CSS -> R.color.dot_css
+                    nodeFile.type == FileType.JS -> R.color.dot_js
+                    else -> R.color.dot_text
+                }
+                icon.setColorFilter(ContextCompat.getColor(ctx, dot))
+            }
+
+            val isActive = nodeFile != null && nodeFile.id == activeId
+            if (isActive) {
+                row.setBackgroundColor(ContextCompat.getColor(ctx, R.color.primary_soft))
+                name.setTextColor(ContextCompat.getColor(ctx, R.color.primary))
+            } else if (node.isAsset) {
+                name.setTextColor(ContextCompat.getColor(ctx, R.color.text_dim))
+            }
+
+            row.setOnClickListener {
+                if (node.isFolder) {
+                    if (!expandedFolders.add(node.path)) expandedFolders.remove(node.path)
+                    refreshExplorer()
+                } else if (nodeFile != null) {
+                    openFile(nodeFile)
+                    _binding?.drawerLayout?.closeDrawers()
+                } else {
+                    Toast.makeText(
+                        requireContext(),
+                        "«${node.name}» não é editável aqui (imagem ou ficheiro binário)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            more.setOnClickListener { showNodeMenu(it, node) }
+            container.addView(row)
+        }
+    }
+
+    private fun showNodeMenu(anchor: View, node: TreeNode) {
+        val popup = PopupMenu(requireContext(), anchor)
+        if (node.isFolder) {
+            popup.menu.add(0, 1, 0, "Novo ficheiro aqui")
+            popup.menu.add(0, 2, 1, "Nova pasta aqui")
+        }
+        if (!node.isAsset) popup.menu.add(0, 3, 2, "Renomear / mover")
+        popup.menu.add(0, 4, 3, "Eliminar")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showNewFileDialog(node.path + "/")
+                2 -> showNewFolderDialog(node.path + "/")
+                3 -> showRenameDialog(node)
+                4 -> confirmDelete(node)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun toastError(message: String?) {
+        Toast.makeText(requireContext(), message ?: "Operação inválida", Toast.LENGTH_LONG).show()
+    }
+
+    /** [prefix]: pasta onde criar (ex.: "css/"). Por omissão, a pasta do ficheiro activo. */
+    private fun showNewFileDialog(prefix: String? = null) {
+        val folderPrefix = prefix ?: run {
+            val folder = files.getOrNull(activeFileIndex)?.folder.orEmpty()
+            if (folder.isEmpty()) "" else "$folder/"
+        }
+        val suffix = ".html"
+        val input = EditText(requireContext()).apply {
+            hint = "pasta/nome.ext"
+            setText(folderPrefix + "novo" + suffix)
+            setPadding(48, 32, 48, 32)
+            setSelection(folderPrefix.length, folderPrefix.length + "novo".length)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Novo ficheiro")
+            .setMessage("Use / para criar pastas (ex.: css/main.css). O tipo vem da extensão.")
+            .setView(input)
+            .setPositiveButton("Criar") { _, _ ->
+                saveCurrentFile()
+                val result = ProjectOps.createFile(files, folders, assets, input.text.toString())
+                val path = result.path
+                if (!result.ok || path == null) {
+                    toastError(result.error)
+                    return@setPositiveButton
+                }
+                activeFileIndex = files.indexOfFirst { it.name == path }.coerceAtLeast(0)
+                expandAncestors(path)
+                onStructureChanged()
+                loadActiveFileInEditor()
+                _binding?.drawerLayout?.closeDrawers()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showNewFolderDialog(prefix: String = "") {
+        val input = EditText(requireContext()).apply {
+            hint = "pasta/subpasta"
+            setText(prefix + "nova-pasta")
+            setPadding(48, 32, 48, 32)
+            setSelection(prefix.length, text.length)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Nova pasta")
+            .setView(input)
+            .setPositiveButton("Criar") { _, _ ->
+                val result = ProjectOps.createFolder(files, folders, assets, input.text.toString())
+                val path = result.path
+                if (!result.ok || path == null) {
+                    toastError(result.error)
+                    return@setPositiveButton
+                }
+                expandedFolders.addAll(ProjectPaths.ancestors(path))
+                expandedFolders.add(path)
+                hasUnsavedChanges = true
+                refreshExplorer()
+                scheduleAutoSave()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showRenameDialog(node: TreeNode) {
+        val input = EditText(requireContext()).apply {
+            hint = "novo/caminho/nome"
+            setText(node.path)
+            setPadding(48, 32, 48, 32)
+            setSelection(node.path.length - node.name.length, node.path.length)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle(if (node.isFolder) "Renomear / mover pasta" else "Renomear / mover ficheiro")
+            .setMessage("Para mover, escreva o novo caminho (ex.: js/app.js).")
+            .setView(input)
+            .setPositiveButton("Aplicar") { _, _ ->
+                saveCurrentFile()
+                val oldPath = node.path
+                val result = ProjectOps.rename(files, folders, assets, oldPath, input.text.toString())
+                val newPath = result.path
+                if (!result.ok || newPath == null) {
+                    toastError(result.error)
+                    return@setPositiveButton
+                }
+                if (node.isFolder && newPath != oldPath) {
+                    val prefix = "$oldPath/"
+                    val remapped = expandedFolders.map {
+                        when {
+                            it == oldPath -> newPath
+                            it.startsWith(prefix) -> newPath + "/" + it.removePrefix(prefix)
+                            else -> it
+                        }
+                    }
+                    expandedFolders.clear()
+                    expandedFolders.addAll(remapped)
+                    expandedFolders.addAll(ProjectPaths.ancestors(newPath))
+                    expandedFolders.add(newPath)
+                } else {
+                    expandAncestors(newPath)
+                }
+                onStructureChanged()
+                loadActiveFileInEditor() // o tipo (realce) pode ter mudado com a extensão
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun confirmDelete(node: TreeNode) {
+        val prefix = node.path + "/"
+        val message = if (node.isFolder) {
+            val count = files.count { it.name.startsWith(prefix) } + assets.count { it.startsWith(prefix) }
+            "Eliminar a pasta «${node.path}» e os $count ficheiro(s) que contém? " +
+                "Serão removidos do disco quando o projeto for guardado."
+        } else {
+            "Eliminar «${node.path}»? Será removido do disco quando o projeto for guardado."
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Eliminar")
+            .setMessage(message)
+            .setPositiveButton("Eliminar") { _, _ ->
+                saveCurrentFile()
+                val activeId = files.getOrNull(activeFileIndex)?.id
+                ProjectOps.delete(files, folders, assets, node.path)
+                expandedFolders.removeAll { it == node.path || it.startsWith(prefix) }
+                if (files.isEmpty()) {
+                    files.add(
+                        ProjectFile(
+                            name = "index.html",
+                            type = FileType.HTML,
+                            content = "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>Novo Projeto</title>\n</head>\n<body>\n  \n</body>\n</html>"
+                        )
+                    )
+                }
+                openFileIds.retainAll(files.map { it.id }.toSet())
+                val keep = if (activeId != null) files.indexOfFirst { it.id == activeId } else -1
+                activeFileIndex = if (keep >= 0) keep else files.indexOfFirst { it.id in openFileIds }.coerceAtLeast(0)
+                onStructureChanged()
+                loadActiveFileInEditor()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // endregion
+
+    // region — Drawer / Navigation
+
+    private fun setupDrawer() {
+        // Project management
+        binding.navBtnNewProject.setOnClickListener {
+            showNewProjectDialog()
+        }
+
+        binding.navBtnProjects.setOnClickListener {
+            showProjectsDialog()
+        }
+
+        // File management
+        binding.navBtnTemplates.setOnClickListener {
+            showTemplateDialog()
+        }
+
+
+        binding.switchAutoRun.isChecked = autoRun
+        binding.switchAutoRun.setOnCheckedChangeListener { _, checked ->
+            autoRun = checked
+        }
+
+        binding.btnFontDecrease.setOnClickListener {
+            val size = binding.editCode.textSize / resources.displayMetrics.scaledDensity
+            if (size > 10) {
+                binding.editCode.textSize = size - 1
+                binding.tvFontSize.text = (size - 1).toInt().toString()
+            }
+        }
+        binding.btnFontIncrease.setOnClickListener {
+            val size = binding.editCode.textSize / resources.displayMetrics.scaledDensity
+            if (size < 24) {
+                binding.editCode.textSize = size + 1
+                binding.tvFontSize.text = (size + 1).toInt().toString()
+            }
+        }
+        binding.tvFontSize.text = (binding.editCode.textSize / resources.displayMetrics.scaledDensity).toInt().toString()
+
+        binding.navBtnCopyHtml.setOnClickListener {
+            val clip = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clip.setPrimaryClip(ClipData.newPlainText("html", buildInlineHtml()))
+            Toast.makeText(requireContext(), "HTML copiado!", Toast.LENGTH_SHORT).show()
+            binding.drawerLayout.closeDrawers()
+        }
+
+        binding.navBtnDownload.setOnClickListener {
+            downloadZip()
+            binding.drawerLayout.closeDrawers()
+        }
+
+        updateResetButtonVisibility()
+        binding.navBtnReset.setOnClickListener {
+            val snapshot = currentTemplateSnapshot
+            if (snapshot == null) {
+                Toast.makeText(requireContext(), "Este projeto não é um template", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            AlertDialog.Builder(requireContext())
+                .setTitle("Resetar projeto")
+                .setMessage("Todas as alterações feitas neste template serão perdidas e o projeto voltará ao estado original. Deseja continuar?")
+                .setPositiveButton("Resetar") { _, _ ->
+                    setupProject(snapshot.map { it.copy() }, newAssets = assets.toSet(), known = knownOnDisk)
+                    refreshTabs()
+                    loadActiveFileInEditor()
+                    refreshPreview()
+                    saveProjectToPrefs()
+                    binding.drawerLayout.closeDrawers()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+
+        binding.navBtnCloseProject.setOnClickListener {
+            closeProject()
+            binding.drawerLayout.closeDrawers()
+        }
+    }
+
+    private fun showTemplateDialog() {
+        val remote = ao.julogic.codestudio.update.RemoteTemplatesStore.load(requireContext())
+        val templates = Templates.getAll() + remote
+        val names = templates.mapIndexed { index, template ->
+            val suffix = if (template.remote) " (remoto)" else ""
+            "${index + 1}. ${template.name}$suffix"
+        }.toTypedArray()
+        AlertDialog.Builder(requireContext())
+            .setTitle("Escolha um template")
+            .setItems(names) { _, which ->
+                loadTemplate(templates[which])
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // endregion
+
+    // region — Download
+
+    private fun downloadZip() {
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val projectSlug = currentProjectName?.let { ProjectManager.slugify(it) } ?: "project"
+            val zipFile = File(downloadsDir, "$projectSlug.zip")
+            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                for (folder in folders) {
+                    zos.putNextEntry(ZipEntry("$folder/"))
+                    zos.closeEntry()
+                }
+                for (file in files) {
+                    zos.putNextEntry(ZipEntry(file.name))
+                    zos.write(file.content.toByteArray())
+                    zos.closeEntry()
+                }
+                // Assets (imagens, etc.) vêm do disco, se o projeto já foi guardado
+                val diskDir = currentProjectName?.let { ProjectManager.projectDir(it) }
+                for (path in assets) {
+                    val src = diskDir?.let { File(it, path) }
+                    if (src != null && src.isFile) {
+                        zos.putNextEntry(ZipEntry(path))
+                        src.inputStream().use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                }
+            }
+            Toast.makeText(requireContext(), "Salvo em Downloads/$projectSlug.zip", Toast.LENGTH_LONG).show()
+            hasUnsavedChanges = false
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun saveProjectToStorageAction() {
+        saveCurrentFile()
+        val existingName = currentProjectName
+        if (existingName != null) {
+            ensureStoragePermission {
+                try {
+                    val dir = persistToDisk(existingName)
+                    saveProjectToPrefs()
+                    hasUnsavedChanges = false
+                    Toast.makeText(requireContext(), "Salvo em ${dir.name}", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(requireContext(), "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
+        val input = EditText(requireContext()).apply {
+            hint = "Nome do projeto"
+            setPadding(48, 32, 48, 32)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Salvar projeto")
+            .setMessage("Dê um nome ao projeto para criar a pasta:")
+            .setView(input)
+            .setPositiveButton("Salvar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(requireContext(), "Nome não pode ser vazio", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                ensureStoragePermission {
+                    if (name != currentProjectName && ProjectManager.projectDir(name).exists()) {
+                        Toast.makeText(requireContext(), "Já existe um projeto com este nome", Toast.LENGTH_LONG).show()
+                        return@ensureStoragePermission
+                    }
+                    try {
+                        val dir = persistToDisk(name)
+                        currentProjectName = name
+                        saveProjectToPrefs()
+                        hasUnsavedChanges = false
+                        Toast.makeText(requireContext(), "Projeto salvo em ${dir.name}", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(requireContext(), "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // endregion
+
+    override fun onPause() {
+        super.onPause()
+        logDebug("onPause: persisting project state")
+        saveCurrentFile()
+        saveProjectToPrefs()
+        // Also save to storage if project has a name
+        currentProjectName?.let { name ->
+            try { persistToDisk(name) } catch (_: Exception) {}
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        logDebug("onDestroyView: clearing callbacks and binding")
+        autoRunRunnable?.let { binding.editCode.removeCallbacks(it) }
+        autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
+        highlightRunnable?.let { binding.editCode.removeCallbacks(it) }
+        binding.editCode.onScrolled = null
+        try {
+            binding.webviewPreview.stopLoading()
+            binding.webviewPreview.loadUrl("about:blank")
+            binding.webviewPreview.removeJavascriptInterface("AndroidConsole")
+            binding.webviewPreview.destroy()
+        } catch (e: Exception) {
+            logError("onDestroyView.webViewCleanup", e)
+        }
+        _binding = null
+    }
+
+    private fun logDebug(message: String) {
+        Log.d(TAG, message)
+    }
+
+    private fun logError(stage: String, throwable: Throwable) {
+        Log.e(TAG, "Failure at $stage", throwable)
+    }
+
+    private inline fun runLoggedStep(step: String, block: () -> Unit) {
+        logDebug("START $step")
+        try {
+            block()
+            logDebug("OK $step")
+        } catch (t: Throwable) {
+            logError(step, t)
+            throw t
+        }
+    }
+}

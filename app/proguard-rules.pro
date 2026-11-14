@@ -1,0 +1,57 @@
+# ==============================================================
+# JuLogic Studio — ProGuard / R8 rules (release)
+# ==============================================================
+
+# Preserva linhas para stack traces úteis; renomeia apenas o
+# nome do ficheiro original para não vazar a estrutura de packages.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Assinaturas genéricas e anotações usadas por reflexão.
+-keepattributes Signature,*Annotation*,EnclosingMethod,InnerClasses
+
+# ------------------------------------------------------------
+# Kotlin / AndroidX básicos
+# ------------------------------------------------------------
+-dontwarn kotlin.**
+-dontwarn kotlinx.**
+-dontwarn org.jetbrains.annotations.**
+
+# ------------------------------------------------------------
+# View Binding — R8 já lida bem, mas evita warnings.
+# ------------------------------------------------------------
+-keep class ao.julogic.codestudio.databinding.** { *; }
+
+# ------------------------------------------------------------
+# Modelos serializados via JSON (JSONObject reflection-free,
+# mas mantemos os campos usados pelo parser manual).
+# ------------------------------------------------------------
+-keep class ao.julogic.codestudio.model.** { *; }
+-keep class ao.julogic.codestudio.update.AppUpdateInfo { *; }
+-keep class ao.julogic.codestudio.update.TemplatesUpdateInfo { *; }
+
+# ------------------------------------------------------------
+# Fragmentos / Activities instanciados por nome pelo framework.
+# ------------------------------------------------------------
+-keep public class * extends androidx.fragment.app.Fragment
+-keep public class * extends android.app.Activity
+
+# ------------------------------------------------------------
+# androidx.security.crypto (Tink usa reflection interna).
+# ------------------------------------------------------------
+-keep class com.google.crypto.tink.** { *; }
+-dontwarn com.google.crypto.tink.**
+-keep class androidx.security.crypto.** { *; }
+
+# ------------------------------------------------------------
+# Segurança: NÃO ofuscar os checks — se um atacante os remove,
+# preferimos ver o crash claro no logcat de dispositivo de teste.
+# ------------------------------------------------------------
+-keep class ao.julogic.codestudio.security.** { *; }
+
+# ------------------------------------------------------------
+# WebView usada pelo PreviewActivity (JS habilitado).
+# ------------------------------------------------------------
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

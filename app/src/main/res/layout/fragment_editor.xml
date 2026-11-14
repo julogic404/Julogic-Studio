@@ -1,0 +1,1013 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Editor v2
+  ─────────
+  Estrutura (de cima para baixo):
+    1. Barra da app      – menu, projecto/ficheiro activo, novo, guardar, EXECUTAR
+    2. Linha de separadores + controlo segmentado (Editor | Dividido | Preview)
+    3. Área de trabalho  – editor (+ barra de símbolos) e pré-visualização (+ consola com REPL)
+    4. Barra de estado   – linha/coluna, codificação, estado de gravação, linguagem
+  Gaveta lateral = painel do projecto.
+
+  Todos os IDs da versão anterior foram preservados.
+-->
+<androidx.drawerlayout.widget.DrawerLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/drawer_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/editor_bg">
+
+    <!-- ═════════════ CONTEÚDO PRINCIPAL ═════════════ -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 1. Barra da app -->
+        <LinearLayout
+            android:id="@+id/app_bar"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:background="@color/editor_header">
+
+            <ImageButton
+                android:id="@+id/btn_menu"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_menu"
+                android:contentDescription="Menu"
+                app:tint="@color/text_foreground"
+                android:padding="8dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="8dp">
+
+                <TextView
+                    android:id="@+id/tv_project_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="Projeto sem nome"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_foreground" />
+
+                <TextView
+                    android:id="@+id/tv_active_file"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="middle"
+                    android:fontFamily="monospace"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_muted"
+                    tools:text="index.html" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btn_new_file"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_new_file"
+                android:contentDescription="Novo ficheiro"
+                app:tint="@color/text_muted"
+                android:padding="8dp" />
+
+            <ImageButton
+                android:id="@+id/btn_save"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_save"
+                android:contentDescription="Guardar projeto"
+                app:tint="@color/text_muted"
+                android:padding="8dp" />
+
+            <!--
+              Acção destrutiva: retirada da barra principal para evitar toques acidentais
+              ao lado de Guardar/Executar. Continua disponível na gaveta ("Sair do projeto").
+              O ID é mantido porque o EditorFragment liga um listener a este botão.
+            -->
+            <ImageButton
+                android:id="@+id/btn_close_project"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_logout"
+                android:contentDescription="Sair do projeto"
+                app:tint="@color/destructive"
+                android:padding="8dp"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btn_run"
+                android:layout_width="52dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_run_button"
+                android:src="@drawable/ic_play"
+                android:contentDescription="Executar em ecrã inteiro"
+                android:scaleType="fitCenter"
+                app:tint="@color/on_primary"
+                android:padding="7dp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/border" />
+
+        <!-- 2. Separadores + controlo segmentado de vista -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/editor_header">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recycler_file_tabs"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:overScrollMode="never"
+                android:clipToPadding="false" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="18dp"
+                android:background="@color/border" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:orientation="horizontal"
+                android:padding="2dp"
+                android:background="@drawable/bg_segment_container">
+
+                <ImageButton
+                    android:id="@+id/btn_view_editor"
+                    style="@style/SegmentButton"
+                    android:src="@drawable/ic_code"
+                    android:contentDescription="Só editor"
+                    app:tint="@color/segment_icon" />
+
+                <ImageButton
+                    android:id="@+id/btn_view_split"
+                    style="@style/SegmentButton"
+                    android:src="@drawable/ic_split"
+                    android:contentDescription="Editor e pré-visualização"
+                    app:tint="@color/segment_icon" />
+
+                <ImageButton
+                    android:id="@+id/btn_view_preview"
+                    style="@style/SegmentButton"
+                    android:src="@drawable/ic_eye"
+                    android:contentDescription="Só pré-visualização"
+                    app:tint="@color/segment_icon" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/border" />
+
+        <!-- 3. Área de trabalho -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <!-- ── Editor ── -->
+            <LinearLayout
+                android:id="@+id/editor_container"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:background="@color/editor_bg">
+
+                <ao.julogic.codestudio.view.LineNumberedEditor
+                    android:id="@+id/edit_code"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="top|start"
+                    android:fontFamily="monospace"
+                    android:textSize="13sp"
+                    android:textColor="@color/editor_text"
+                    android:background="@color/editor_bg"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
+                    android:paddingEnd="12dp"
+                    android:inputType="textMultiLine|textNoSuggestions"
+                    android:imeOptions="flagNoExtractUi|actionNone"
+                    android:singleLine="false"
+                    android:maxLines="100000"
+                    android:isScrollContainer="true"
+                    android:scrollbars="vertical|horizontal"
+                    android:scrollHorizontally="true"
+                    android:importantForAutofill="no"
+                    android:lineSpacingExtra="3dp"
+                    android:textCursorDrawable="@drawable/cursor_primary"
+                    android:completionThreshold="1"
+                    android:popupBackground="@color/editor_header"
+                    android:dropDownVerticalOffset="4dp"
+                    android:dropDownWidth="280dp"
+                    tools:ignore="LabelFor" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/border" />
+
+                <!--
+                  Barra de símbolos (acima do teclado, graças a adjustResize).
+                  Os botões com android:tag são ligados automaticamente em
+                  EditorFragment.setupSymbolKeys(): inserem o texto do tag no cursor.
+                -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:background="@color/editor_header"
+                    android:scrollbars="none"
+                    android:overScrollMode="never">
+
+                    <LinearLayout
+                        android:id="@+id/symbol_bar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp">
+
+                        <TextView
+                            style="@style/SymbolKey"
+                            android:layout_width="46dp"
+                            android:tag="TAB"
+                            android:text="Tab"
+                            android:textColor="@color/primary" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_undo"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_undo"
+                            android:contentDescription="Desfazer"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_redo"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_redo"
+                            android:contentDescription="Refazer"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_copy"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_copy"
+                            android:contentDescription="Copiar selecção"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_indent"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_indent"
+                            android:contentDescription="Indentar"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_outdent"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_outdent"
+                            android:contentDescription="Remover indentação"
+                            app:tint="@color/text_muted" />
+
+                        <View
+                            android:layout_width="1dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@color/border" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_tag"
+                            style="@style/SymbolKey"
+                            android:text="&lt;/&gt;"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_brace"
+                            style="@style/SymbolKey"
+                            android:text="{ }"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_paren"
+                            style="@style/SymbolKey"
+                            android:text="( )"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_quote"
+                            style="@style/SymbolKey"
+                            android:text="&quot; &quot;"
+                            android:textSize="12sp" />
+
+                        <View
+                            android:layout_width="1dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@color/border" />
+
+                        <TextView style="@style/SymbolKey" android:tag="&lt;" android:text="&lt;" />
+                        <TextView style="@style/SymbolKey" android:tag="&gt;" android:text="&gt;" />
+                        <TextView style="@style/SymbolKey" android:tag="/" android:text="/" />
+                        <TextView style="@style/SymbolKey" android:tag="=" android:text="=" />
+                        <TextView style="@style/SymbolKey" android:tag=";" android:text=";" />
+                        <TextView style="@style/SymbolKey" android:tag=":" android:text=":" />
+                        <TextView style="@style/SymbolKey" android:tag="[" android:text="[" />
+                        <TextView style="@style/SymbolKey" android:tag="]" android:text="]" />
+                        <TextView style="@style/SymbolKey" android:tag="$" android:text="$" />
+                        <TextView style="@style/SymbolKey" android:tag="-" android:text="-" />
+                        <TextView style="@style/SymbolKey" android:tag="_" android:text="_" />
+                        <TextView style="@style/SymbolKey" android:tag="." android:text="." />
+                        <TextView style="@style/SymbolKey" android:tag="," android:text="," />
+                        <TextView style="@style/SymbolKey" android:tag="#" android:text="#" />
+                        <TextView style="@style/SymbolKey" android:tag="!" android:text="!" />
+                        <TextView style="@style/SymbolKey" android:tag="&amp;" android:text="&amp;" />
+                        <TextView style="@style/SymbolKey" android:tag="|" android:text="|" />
+                        <TextView style="@style/SymbolKey" android:tag="*" android:text="*" />
+                        <TextView style="@style/SymbolKey" android:tag="+" android:text="+" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/border" />
+
+            <!-- ── Pré-visualização + consola ── -->
+            <LinearLayout
+                android:id="@+id/preview_container"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:background="@android:color/white">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="30dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="4dp"
+                    android:background="@color/editor_header">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="PRÉ-VISUALIZAÇÃO"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:letterSpacing="0.12"
+                        android:textColor="@color/text_muted" />
+
+                    <ImageButton
+                        android:id="@+id/btn_preview_refresh"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_refresh"
+                        android:contentDescription="Recarregar pré-visualização"
+                        app:tint="@color/text_muted"
+                        android:padding="6dp" />
+
+                    <ImageButton
+                        android:id="@+id/btn_preview_more"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_more_vert"
+                        android:contentDescription="Mais opções da pré-visualização"
+                        app:tint="@color/text_muted"
+                        android:padding="6dp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/border" />
+
+                <WebView
+                    android:id="@+id/webview_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Consola -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:background="@color/editor_bg">
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/border" />
+
+                    <LinearLayout
+                        android:id="@+id/btn_console_toggle"
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="8dp"
+                        android:background="@color/editor_header"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <ImageView
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:src="@drawable/ic_terminal"
+                            app:tint="@color/text_muted" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="CONSOLA"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:letterSpacing="0.12"
+                            android:textColor="@color/text_muted" />
+
+                        <TextView
+                            android:id="@+id/badge_errors"
+                            android:layout_width="wrap_content"
+                            android:layout_height="18dp"
+                            android:gravity="center"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/console_error"
+                            android:background="@drawable/bg_badge_error"
+                            android:visibility="gone"
+                            tools:text="2" />
+
+                        <TextView
+                            android:id="@+id/badge_warnings"
+                            android:layout_width="wrap_content"
+                            android:layout_height="18dp"
+                            android:gravity="center"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/console_warn"
+                            android:background="@drawable/bg_badge_warn"
+                            android:visibility="gone"
+                            android:layout_marginStart="4dp"
+                            tools:text="1" />
+
+                        <ImageButton
+                            android:id="@+id/btn_console_copy"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_copy"
+                            app:tint="@color/text_muted"
+                            android:padding="5dp"
+                            android:layout_marginStart="8dp"
+                            android:contentDescription="Copiar tudo" />
+
+                        <ImageButton
+                            android:id="@+id/btn_console_export"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_download"
+                            app:tint="@color/text_muted"
+                            android:padding="5dp"
+                            android:layout_marginStart="2dp"
+                            android:contentDescription="Exportar e partilhar registos" />
+
+                        <ImageButton
+                            android:id="@+id/btn_console_clear"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_trash"
+                            app:tint="@color/text_muted"
+                            android:padding="5dp"
+                            android:layout_marginStart="2dp"
+                            android:contentDescription="Limpar" />
+
+                        <ImageView
+                            android:id="@+id/icon_console_arrow"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:src="@drawable/ic_chevron_down"
+                            app:tint="@color/text_muted"
+                            android:layout_marginStart="6dp" />
+                    </LinearLayout>
+
+                    <HorizontalScrollView
+                        android:id="@+id/console_filters_scroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:scrollbars="none"
+                        android:visibility="gone"
+                        android:background="@color/editor_header">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp">
+
+                            <TextView android:id="@+id/chip_filter_all" style="@style/ConsoleChip" android:text="Tudo" />
+                            <TextView android:id="@+id/chip_filter_error" style="@style/ConsoleChip" android:text="Erros" />
+                            <TextView android:id="@+id/chip_filter_warn" style="@style/ConsoleChip" android:text="Avisos" />
+                            <TextView android:id="@+id/chip_filter_info" style="@style/ConsoleChip" android:text="Info" />
+                            <TextView android:id="@+id/chip_filter_log" style="@style/ConsoleChip" android:text="Registos" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <!-- Corpo: lista de registos + linha de comando (REPL) -->
+                    <LinearLayout
+                        android:id="@+id/console_body"
+                        android:layout_width="match_parent"
+                        android:layout_height="200dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="0dp"
+                            android:layout_weight="1">
+
+                            <androidx.recyclerview.widget.RecyclerView
+                                android:id="@+id/recycler_console"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent" />
+
+                            <TextView
+                                android:id="@+id/tv_console_empty"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center"
+                                android:text="Sem registos ainda. Execute o projeto ou escreva uma expressão abaixo."
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp"
+                                android:fontFamily="monospace"
+                                android:gravity="center"
+                                android:paddingStart="16dp"
+                                android:paddingEnd="16dp" />
+                        </FrameLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="@color/border" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:background="@color/editor_header">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="34dp"
+                                android:layout_weight="1"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="6dp"
+                                android:background="@drawable/bg_console_input">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="›"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"
+                                    android:textColor="@color/primary" />
+
+                                <EditText
+                                    android:id="@+id/edit_console_input"
+                                    android:layout_width="0dp"
+                                    android:layout_height="match_parent"
+                                    android:layout_weight="1"
+                                    android:layout_marginStart="8dp"
+                                    android:background="@null"
+                                    android:hint="Executar JavaScript…"
+                                    android:textColorHint="@color/text_dim"
+                                    android:textColor="@color/editor_text"
+                                    android:textSize="12sp"
+                                    android:fontFamily="monospace"
+                                    android:maxLines="1"
+                                    android:inputType="text|textNoSuggestions"
+                                    android:imeOptions="actionSend|flagNoExtractUi"
+                                    android:importantForAutofill="no"
+                                    android:textCursorDrawable="@drawable/cursor_primary"
+                                    tools:ignore="LabelFor" />
+                            </LinearLayout>
+
+                            <ImageButton
+                                android:id="@+id/btn_console_run"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:layout_marginStart="4dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:src="@drawable/ic_play"
+                                android:contentDescription="Executar expressão"
+                                app:tint="@color/primary"
+                                android:padding="9dp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 4. Barra de estado -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/border" />
+
+        <LinearLayout
+            android:id="@+id/status_bar"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@color/statusbar_bg">
+
+            <TextView
+                android:id="@+id/tv_status_cursor"
+                style="@style/StatusText"
+                android:text="Lin 1, Col 1" />
+
+            <TextView
+                style="@style/StatusText"
+                android:layout_marginStart="12dp"
+                android:text="UTF-8" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tv_status_saved"
+                style="@style/StatusText"
+                android:text="Sem alterações" />
+
+            <TextView
+                android:id="@+id/tv_status_lang"
+                style="@style/StatusText"
+                android:layout_marginStart="12dp"
+                android:textColor="@color/primary"
+                tools:text="HTML" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- ═════════════ GAVETA: PAINEL DO PROJECTO ═════════════ -->
+    <ScrollView
+        android:id="@+id/nav_drawer"
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="@color/editor_header"
+        android:fitsSystemWindows="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <!-- Marca -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="16dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_code"
+                    app:tint="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="JuLogic Studio"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_foreground" />
+            </LinearLayout>
+
+            <!-- Cartão do projecto activo -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:background="@drawable/bg_drawer_card">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="PROJETO ACTIVO"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.15"
+                    android:textColor="@color/text_dim" />
+
+                <TextView
+                    android:id="@+id/tv_drawer_project_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="Projeto sem nome"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_foreground" />
+
+                <TextView
+                    android:id="@+id/tv_drawer_project_meta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_muted"
+                    tools:text="3 ficheiros · HTML, CSS, JavaScript" />
+            </LinearLayout>
+
+            <!-- FICHEIROS: explorador em árvore (linhas criadas em EditorFragment.refreshExplorer) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="FICHEIROS"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.15"
+                    android:textColor="@color/text_dim" />
+
+                <ImageButton
+                    android:id="@+id/btn_explorer_new_file"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_new_file"
+                    android:contentDescription="Novo ficheiro"
+                    app:tint="@color/text_muted"
+                    android:padding="8dp" />
+
+                <ImageButton
+                    android:id="@+id/btn_explorer_new_folder"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_folder_plus"
+                    android:contentDescription="Nova pasta"
+                    app:tint="@color/text_muted"
+                    android:padding="8dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/explorer_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical" />
+
+            <!-- PROJETO -->
+            <TextView style="@style/DrawerSection" android:text="PROJETO" />
+
+            <LinearLayout android:id="@+id/nav_btn_new_project" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_folder_plus" app:tint="@color/primary" />
+                <TextView style="@style/DrawerItemLabel" android:text="Novo projeto" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_projects" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_folder" app:tint="@color/text_muted" />
+                <TextView style="@style/DrawerItemLabel" android:text="Projetos" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_templates" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_templates" app:tint="@color/text_muted" />
+                <TextView style="@style/DrawerItemLabel" android:text="Templates" />
+            </LinearLayout>
+
+            <!-- EDITOR -->
+            <TextView style="@style/DrawerSection" android:text="EDITOR" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_type"
+                    app:tint="@color/text_muted" />
+
+                <TextView
+                    style="@style/DrawerItemLabel"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="Tamanho da fonte" />
+
+                <ImageButton
+                    android:id="@+id/btn_font_decrease"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:src="@drawable/ic_minus"
+                    app:tint="@color/text_foreground"
+                    android:padding="7dp"
+                    android:contentDescription="Diminuir fonte" />
+
+                <TextView
+                    android:id="@+id/tv_font_size"
+                    android:layout_width="32dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="14"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_foreground" />
+
+                <ImageButton
+                    android:id="@+id/btn_font_increase"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:src="@drawable/ic_plus"
+                    app:tint="@color/text_foreground"
+                    android:padding="7dp"
+                    android:contentDescription="Aumentar fonte" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_zap"
+                    app:tint="@color/text_muted" />
+
+                <TextView
+                    style="@style/DrawerItemLabel"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="Executar automaticamente" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switch_auto_run"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:thumbTint="@color/primary"
+                    app:trackTint="@color/secondary" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_theme" style="@style/DrawerItem">
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_palette"
+                    app:tint="@color/text_muted" />
+
+                <TextView
+                    style="@style/DrawerItemLabel"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="Tema do editor" />
+
+                <TextView
+                    android:id="@+id/tv_theme_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="11sp"
+                    android:textColor="@color/primary" />
+            </LinearLayout>
+
+            <!-- AÇÕES -->
+            <TextView style="@style/DrawerSection" android:text="AÇÕES" />
+
+            <LinearLayout android:id="@+id/nav_btn_copy_html" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_copy" app:tint="@color/text_muted" />
+                <TextView style="@style/DrawerItemLabel" android:text="Copiar HTML" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_download" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_download" app:tint="@color/text_muted" />
+                <TextView style="@style/DrawerItemLabel" android:text="Guardar ZIP" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_reset" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_reset" app:tint="@color/destructive" />
+                <TextView style="@style/DrawerItemLabel" android:text="Repor projeto" android:textColor="@color/destructive" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_close_project" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_logout" app:tint="@color/destructive" />
+                <TextView style="@style/DrawerItemLabel" android:text="Sair do projeto" android:textColor="@color/destructive" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="12dp"
+                android:background="@color/border" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp">
+
+                <ImageView
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:src="@drawable/ic_info"
+                    app:tint="@color/text_dim" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="JuLogic 404 © 2026"
+                    android:textSize="10sp"
+                    android:textColor="@color/text_dim" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</androidx.drawerlayout.widget.DrawerLayout>

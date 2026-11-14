@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Caminhos expostos pelo FileProvider (ao.julogic.codestudio.fileprovider).
+    Usados para partilhar a APK descarregada com o Package Installer.
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- APK guardada em cache privada (fallback) -->
+    <cache-path name="apk_cache" path="apk/" />
+    <files-path name="apk_files" path="apk/" />
+
+    <!-- Logs do console exportados para partilha. -->
+    <cache-path name="logs_cache" path="logs/" />
+    <external-cache-path name="logs_external_cache" path="logs/" />
+
+    <!-- Downloads públicos: onde o DownloadManager grava (API < 29 e após MediaStore-copy). -->
+    <external-path name="external_downloads" path="Download/" />
+    <external-path name="external_root" path="." />
+</paths>

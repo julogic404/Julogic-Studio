@@ -1,0 +1,78 @@
+package ao.julogic.codestudio.adapter
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.RecyclerView
+import ao.julogic.codestudio.R
+import ao.julogic.codestudio.model.ConsoleEntry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class ConsoleAdapter(
+    private val entries: List<ConsoleEntry>
+) : RecyclerView.Adapter<ConsoleAdapter.ViewHolder>() {
+
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_console_entry, parent, false)
+        return ViewHolder(view)
+    }
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        val entry = entries[position]
+        val ctx = holder.itemView.context
+
+        holder.tvTime.text = timeFormat.format(Date(entry.timestamp))
+        holder.tvMessage.text = entry.message
+
+        val (colorRes, symbol) = when (entry.type) {
+            "error" -> R.color.console_error to "\u2716"   // ✖
+            "warn"  -> R.color.console_warn  to "\u26A0"   // ⚠
+            "info"  -> R.color.console_info  to "\u2139"   // ℹ
+            else    -> R.color.console_log   to "\u203A"   // ›
+        }
+        val color = ContextCompat.getColor(ctx, colorRes)
+        holder.tvLevel.text = symbol
+        holder.tvLevel.setTextColor(color)
+        holder.tvMessage.setTextColor(color)
+
+        val bgColor = when (entry.type) {
+            "error" -> R.color.console_error_bg
+            "warn"  -> R.color.console_warn_bg
+            else    -> android.R.color.transparent
+        }
+        holder.itemView.setBackgroundColor(ContextCompat.getColor(ctx, bgColor))
+
+        if (entry.count > 1) {
+            holder.tvCount.visibility = View.VISIBLE
+            holder.tvCount.text = "\u00D7${entry.count}"
+        } else {
+            holder.tvCount.visibility = View.GONE
+        }
+
+        holder.itemView.setOnLongClickListener {
+            val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clip.setPrimaryClip(ClipData.newPlainText("console", entry.message))
+            Toast.makeText(ctx, "Mensagem copiada", Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
+
+    override fun getItemCount() = entries.size
+
+    class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val tvLevel: TextView = view.findViewById(R.id.tv_console_level)
+        val tvTime: TextView = view.findViewById(R.id.tv_console_time)
+        val tvMessage: TextView = view.findViewById(R.id.tv_console_message)
+        val tvCount: TextView = view.findViewById(R.id.tv_console_count)
+    }
+}
