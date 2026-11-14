@@ -36,18 +36,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Permitir executar o gradlew
         run: chmod +x gradlew
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       # Instala o SDK e aceita as licenças (o AGP descarrega o que faltar, ex.: plataforma 36)
+      # Por omissão a ação instala "tools platform-tools", mas o pacote "tools" já não existe
+      # no sdkmanager actual e o passo falha. O AGP descarrega a plataforma e as build-tools
+      # de que precisa (as licenças ficam aceites aqui).
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -75,17 +81,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Permitir executar o gradlew
         run: chmod +x gradlew
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      # Por omissão a ação instala "tools platform-tools", mas o pacote "tools" já não existe
+      # no sdkmanager actual e o passo falha. O AGP descarrega a plataforma e as build-tools
+      # de que precisa (as licenças ficam aceites aqui).
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -108,17 +120,23 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Permitir executar o gradlew
         run: chmod +x gradlew
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      # Por omissão a ação instala "tools platform-tools", mas o pacote "tools" já não existe
+      # no sdkmanager actual e o passo falha. O AGP descarrega a plataforma e as build-tools
+      # de que precisa (as licenças ficam aceites aqui).
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -144,7 +162,7 @@ jobs:
     permissions:
       contents: write   # criar o GitHub Release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Permitir executar o gradlew
         run: chmod +x gradlew
@@ -179,12 +197,18 @@ jobs:
           [ -z "$KEY_PASSWORD" ]   && { echo "::error::Falta o segredo JULOGIC_KEY_PASSWORD"; missing=1; }
           exit $missing
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      # Por omissão a ação instala "tools platform-tools", mas o pacote "tools" já não existe
+      # no sdkmanager actual e o passo falha. O AGP descarrega a plataforma e as build-tools
+      # de que precisa (as licenças ficam aceites aqui).
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
 
       - uses: gradle/actions/setup-gradle@v4
 
