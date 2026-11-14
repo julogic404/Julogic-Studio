@@ -897,8 +897,6 @@ class EditorFragment : Fragment() {
         }
     }
 
-    }
-
     // endregion
 
     // region — File Tabs
