@@ -1,7 +1,13 @@
 # CI do JuLogic Studio
 #
-#   push / pull request  ->  testes + APK de debug + lint
-#   tag vX.Y.Z           ->  tudo o de cima + APK de release assinado + GitHub Release
+# NÃO corre automaticamente: só manualmente (aba Actions > Android CI > Run workflow).
+#
+#   Run workflow num ramo   ->  testes + APK de debug + lint
+#   Run workflow numa tag   ->  tudo o de cima + APK de release assinado + GitHub Release
+#                               (escolher a tag vX.Y.Z em "Use workflow from")
+#
+# Se um passo de compilação/testes/lint falhar, é gerado um artefacto "erros-*" com um
+# ficheiro .txt que contém SÓ as linhas de erro (ver .github/scripts/extract-errors.sh).
 #
 # Segredos necessários SÓ para releases (Settings > Secrets and variables > Actions):
 #   JULOGIC_KEYSTORE_BASE64   keystore em base64   (Linux: base64 -w0 julogic.jks)
@@ -11,11 +17,8 @@
 
 name: Android CI
 
+# Só execução manual (sem push, pull request nem tags a dispararem sozinhos).
 on:
-  push:
-    branches: [main, master]
-    tags: ['v*']
-  pull_request:
   workflow_dispatch:
 
 # Uma execução por ramo/PR: uma nova cancela a anterior. Tags nunca são canceladas.
@@ -58,11 +61,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Testes dos módulos (model, emmet, intellisense)
-        run: ./gradlew :core:model:test :lang:emmet:test :lang:intellisense:test --stacktrace
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          ./gradlew :core:model:test :lang:emmet:test :lang:intellisense:test --stacktrace 2>&1 | tee ci-logs/testes-gradle.log
 
       # Protótipo de referência do motor de realce (não precisa de Android)
       - name: Protótipo do motor de realce
-        run: python3 tools/syntax-prototype/test_syn.py
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          python3 tools/syntax-prototype/test_syn.py 2>&1 | tee ci-logs/testes-python.log
+
+      - name: Extrair linhas de erro (testes)
+        if: failure()
+        run: |
+          bash .github/scripts/extract-errors.sh ci-logs/testes-gradle.log ci-logs/erros-testes-gradle.txt
+          if [ -s ci-logs/testes-python.log ]; then
+            { echo; echo "===== Protótipo do motor de realce ====="; } >> ci-logs/erros-testes-gradle.txt
+            bash .github/scripts/extract-errors.sh ci-logs/testes-python.log ci-logs/erros-testes-python.tmp
+            cat ci-logs/erros-testes-python.tmp >> ci-logs/erros-testes-gradle.txt
+          fi
+          mv ci-logs/erros-testes-gradle.txt ci-logs/erros-testes.txt
+
+      - name: Guardar erros (testes)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: erros-testes-${{ github.run_number }}
+          path: ci-logs/erros-testes.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Guardar relatórios de teste
         if: always()
@@ -102,7 +131,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Compilar debug
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee ci-logs/build-debug.log
+
+      - name: Extrair linhas de erro (compilação)
+        if: failure()
+        run: bash .github/scripts/extract-errors.sh ci-logs/build-debug.log ci-logs/erros-build.txt
+
+      - name: Guardar erros (compilação)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: erros-build-${{ github.run_number }}
+          path: ci-logs/erros-build.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Guardar APK de debug
         uses: actions/upload-artifact@v4
@@ -141,7 +186,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Android Lint
-        run: ./gradlew :app:lintDebug --stacktrace
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          ./gradlew :app:lintDebug --stacktrace 2>&1 | tee ci-logs/lint.log
+
+      - name: Extrair linhas de erro (lint)
+        if: failure()
+        run: bash .github/scripts/extract-errors.sh ci-logs/lint.log ci-logs/erros-lint.txt
+
+      - name: Guardar erros (lint)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: erros-lint-${{ github.run_number }}
+          path: ci-logs/erros-lint.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Guardar relatório de lint
         if: always()
@@ -225,7 +286,23 @@ jobs:
           ORG_GRADLE_PROJECT_JULOGIC_STORE_PASSWORD: ${{ secrets.JULOGIC_STORE_PASSWORD }}
           ORG_GRADLE_PROJECT_JULOGIC_KEY_ALIAS: ${{ secrets.JULOGIC_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_JULOGIC_KEY_PASSWORD: ${{ secrets.JULOGIC_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee ci-logs/build-release.log
+
+      - name: Extrair linhas de erro (release)
+        if: failure()
+        run: bash .github/scripts/extract-errors.sh ci-logs/build-release.log ci-logs/erros-release.txt
+
+      - name: Guardar erros (release)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: erros-release-${{ github.run_number }}
+          path: ci-logs/erros-release.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Confirma que o APK final está assinado com a chave que a app espera
       # (EXPECTED_SIGNATURE_SHA256 em app/build.gradle.kts).
