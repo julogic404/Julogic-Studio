@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -18,6 +19,7 @@ import android.text.TextWatcher
 import android.util.Log
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -29,6 +31,7 @@ import android.webkit.WebViewClient
 import android.widget.AdapterView
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -1685,6 +1688,7 @@ class EditorFragment : Fragment() {
         binding.btnViewPreview.setOnClickListener { showView("preview") }
         binding.btnViewSplit.setOnClickListener { showView("split") }
 
+        setupSplitDivider()
         showView("split")
     }
 
@@ -1747,6 +1751,74 @@ class EditorFragment : Fragment() {
             "split" -> {
                 binding.editorContainer.visibility = View.VISIBLE
                 binding.previewContainer.visibility = View.VISIBLE
+            }
+        }
+
+        // O divisor só existe no modo Dividido; nos outros o painel visível ocupa tudo
+        binding.splitDivider.visibility = if (mode == "split") View.VISIBLE else View.GONE
+        if (mode == "split") applySplitRatio()
+    }
+
+    // endregion
+
+    // region — Divisor arrastável (modo Dividido)
+
+    /** Fracção da altura da área de trabalho ocupada pela pré-visualização (em cima). */
+    private var splitPreviewRatio = 0.45f
+
+    /** Aplica [splitPreviewRatio] como pesos: pré-visualização em cima, editor em baixo. */
+    private fun applySplitRatio() {
+        val b = _binding ?: return
+        val previewLp = b.previewContainer.layoutParams as LinearLayout.LayoutParams
+        val editorLp = b.editorContainer.layoutParams as LinearLayout.LayoutParams
+        previewLp.weight = splitPreviewRatio
+        editorLp.weight = 1f - splitPreviewRatio
+        b.previewContainer.layoutParams = previewLp
+        b.editorContainer.layoutParams = editorLp
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupSplitDivider() {
+        val ctx = requireContext()
+        val density = resources.displayMetrics.density
+        val minPreviewPx = 96 * density   // cabeçalho + algum preview + consola recolhida
+        val minEditorPx = 160 * density   // algumas linhas de código + barra de símbolos
+        val idleTint = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.text_muted))
+        val activeTint = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.primary))
+        val divider = binding.splitDivider
+        val handle = divider.getChildAt(1) // a "pílula" central
+
+        divider.setOnTouchListener { v, event ->
+            val b = _binding ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    // Impede que o pai (ou um scroll) rouba o gesto enquanto se arrasta
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    handle.backgroundTintList = activeTint
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val root = b.splitRoot
+                    val available = (root.height - v.height).toFloat()
+                    if (available > 0f) {
+                        val rootTop = IntArray(2).also { root.getLocationOnScreen(it) }[1]
+                        // Altura que a pré-visualização passa a ter (dedo = centro do divisor)
+                        val previewPx = event.rawY - rootTop - v.height / 2f
+                        var lo = minPreviewPx / available
+                        var hi = 1f - minEditorPx / available
+                        if (lo >= hi) { lo = 0.25f; hi = 0.75f } // ecrã muito pequeno
+                        splitPreviewRatio = (previewPx / available).coerceIn(lo, hi)
+                        applySplitRatio()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    handle.backgroundTintList = idleTint
+                    if (event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    true
+                }
+                else -> false
             }
         }
     }

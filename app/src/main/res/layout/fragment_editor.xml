@@ -5,7 +5,7 @@
   Estrutura (de cima para baixo):
     1. Barra da app      – menu, projecto/ficheiro activo, novo, guardar, EXECUTAR
     2. Linha de separadores + controlo segmentado (Editor | Dividido | Preview)
-    3. Área de trabalho  – editor (+ barra de símbolos) e pré-visualização (+ consola com REPL)
+    3. Área de trabalho  – pré-visualização (+ consola com REPL) em cima, divisor arrastável e editor (+ barra de símbolos) em baixo
     4. Barra de estado   – linha/coluna, codificação, estado de gravação, linguagem
   Gaveta lateral = painel do projecto.
 
@@ -193,182 +193,11 @@
 
         <!-- 3. Área de trabalho -->
         <LinearLayout
+            android:id="@+id/split_root"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:orientation="vertical">
-
-            <!-- ── Editor ── -->
-            <LinearLayout
-                android:id="@+id/editor_container"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:background="@color/editor_bg">
-
-                <ao.julogic.codestudio.view.LineNumberedEditor
-                    android:id="@+id/edit_code"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:gravity="top|start"
-                    android:fontFamily="monospace"
-                    android:textSize="13sp"
-                    android:textColor="@color/editor_text"
-                    android:background="@color/editor_bg"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp"
-                    android:paddingEnd="12dp"
-                    android:inputType="textMultiLine|textNoSuggestions"
-                    android:imeOptions="flagNoExtractUi|actionNone"
-                    android:singleLine="false"
-                    android:maxLines="100000"
-                    android:isScrollContainer="true"
-                    android:scrollbars="vertical|horizontal"
-                    android:scrollHorizontally="true"
-                    android:importantForAutofill="no"
-                    android:lineSpacingExtra="3dp"
-                    android:textCursorDrawable="@drawable/cursor_primary"
-                    android:completionThreshold="1"
-                    android:popupBackground="@color/editor_header"
-                    android:dropDownVerticalOffset="4dp"
-                    android:dropDownWidth="280dp"
-                    tools:ignore="LabelFor" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/border" />
-
-                <!--
-                  Barra de símbolos (acima do teclado, graças a adjustResize).
-                  Os botões com android:tag são ligados automaticamente em
-                  EditorFragment.setupSymbolKeys(): inserem o texto do tag no cursor.
-                -->
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:background="@color/editor_header"
-                    android:scrollbars="none"
-                    android:overScrollMode="never">
-
-                    <LinearLayout
-                        android:id="@+id/symbol_bar"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingStart="6dp"
-                        android:paddingEnd="6dp">
-
-                        <TextView
-                            style="@style/SymbolKey"
-                            android:layout_width="46dp"
-                            android:tag="TAB"
-                            android:text="Tab"
-                            android:textColor="@color/primary" />
-
-                        <ImageButton
-                            android:id="@+id/btn_toolbar_undo"
-                            style="@style/SymbolIcon"
-                            android:src="@drawable/ic_undo"
-                            android:contentDescription="Desfazer"
-                            app:tint="@color/text_muted" />
-
-                        <ImageButton
-                            android:id="@+id/btn_toolbar_redo"
-                            style="@style/SymbolIcon"
-                            android:src="@drawable/ic_redo"
-                            android:contentDescription="Refazer"
-                            app:tint="@color/text_muted" />
-
-                        <ImageButton
-                            android:id="@+id/btn_toolbar_copy"
-                            style="@style/SymbolIcon"
-                            android:src="@drawable/ic_copy"
-                            android:contentDescription="Copiar selecção"
-                            app:tint="@color/text_muted" />
-
-                        <ImageButton
-                            android:id="@+id/btn_toolbar_indent"
-                            style="@style/SymbolIcon"
-                            android:src="@drawable/ic_indent"
-                            android:contentDescription="Indentar"
-                            app:tint="@color/text_muted" />
-
-                        <ImageButton
-                            android:id="@+id/btn_toolbar_outdent"
-                            style="@style/SymbolIcon"
-                            android:src="@drawable/ic_outdent"
-                            android:contentDescription="Remover indentação"
-                            app:tint="@color/text_muted" />
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="18dp"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
-                            android:background="@color/border" />
-
-                        <TextView
-                            android:id="@+id/btn_toolbar_tag"
-                            style="@style/SymbolKey"
-                            android:text="&lt;/&gt;"
-                            android:textSize="11sp" />
-
-                        <TextView
-                            android:id="@+id/btn_toolbar_brace"
-                            style="@style/SymbolKey"
-                            android:text="{ }"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/btn_toolbar_paren"
-                            style="@style/SymbolKey"
-                            android:text="( )"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/btn_toolbar_quote"
-                            style="@style/SymbolKey"
-                            android:text="&quot; &quot;"
-                            android:textSize="12sp" />
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="18dp"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
-                            android:background="@color/border" />
-
-                        <TextView style="@style/SymbolKey" android:tag="&lt;" android:text="&lt;" />
-                        <TextView style="@style/SymbolKey" android:tag="&gt;" android:text="&gt;" />
-                        <TextView style="@style/SymbolKey" android:tag="/" android:text="/" />
-                        <TextView style="@style/SymbolKey" android:tag="=" android:text="=" />
-                        <TextView style="@style/SymbolKey" android:tag=";" android:text=";" />
-                        <TextView style="@style/SymbolKey" android:tag=":" android:text=":" />
-                        <TextView style="@style/SymbolKey" android:tag="[" android:text="[" />
-                        <TextView style="@style/SymbolKey" android:tag="]" android:text="]" />
-                        <TextView style="@style/SymbolKey" android:tag="$" android:text="$" />
-                        <TextView style="@style/SymbolKey" android:tag="-" android:text="-" />
-                        <TextView style="@style/SymbolKey" android:tag="_" android:text="_" />
-                        <TextView style="@style/SymbolKey" android:tag="." android:text="." />
-                        <TextView style="@style/SymbolKey" android:tag="," android:text="," />
-                        <TextView style="@style/SymbolKey" android:tag="#" android:text="#" />
-                        <TextView style="@style/SymbolKey" android:tag="!" android:text="!" />
-                        <TextView style="@style/SymbolKey" android:tag="&amp;" android:text="&amp;" />
-                        <TextView style="@style/SymbolKey" android:tag="|" android:text="|" />
-                        <TextView style="@style/SymbolKey" android:tag="*" android:text="*" />
-                        <TextView style="@style/SymbolKey" android:tag="+" android:text="+" />
-                    </LinearLayout>
-                </HorizontalScrollView>
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/border" />
 
             <!-- ── Pré-visualização + consola ── -->
             <LinearLayout
@@ -665,6 +494,206 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+
+            <!--
+              Divisor arrastável (modo Dividido): arrastar para cima/baixo
+              redimensiona a pré-visualização (em cima) e o editor (em baixo).
+              Lógica em EditorFragment.setupSplitDivider().
+            -->
+            <FrameLayout
+                android:id="@+id/split_divider"
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:background="@color/editor_header"
+                android:contentDescription="Arraste para redimensionar a pré-visualização e o editor"
+                android:focusable="false">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_gravity="top"
+                    android:background="@color/border" />
+
+                <View
+                    android:layout_width="40dp"
+                    android:layout_height="4dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_split_handle" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_gravity="bottom"
+                    android:background="@color/border" />
+            </FrameLayout>
+
+            <!-- ── Editor ── -->
+            <LinearLayout
+                android:id="@+id/editor_container"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:background="@color/editor_bg">
+
+                <ao.julogic.codestudio.view.LineNumberedEditor
+                    android:id="@+id/edit_code"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="top|start"
+                    android:fontFamily="monospace"
+                    android:textSize="13sp"
+                    android:textColor="@color/editor_text"
+                    android:background="@color/editor_bg"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
+                    android:paddingEnd="12dp"
+                    android:inputType="textMultiLine|textNoSuggestions"
+                    android:imeOptions="flagNoExtractUi|actionNone"
+                    android:singleLine="false"
+                    android:maxLines="100000"
+                    android:isScrollContainer="true"
+                    android:scrollbars="vertical|horizontal"
+                    android:scrollHorizontally="true"
+                    android:importantForAutofill="no"
+                    android:lineSpacingExtra="3dp"
+                    android:textCursorDrawable="@drawable/cursor_primary"
+                    android:completionThreshold="1"
+                    android:popupBackground="@color/editor_header"
+                    android:dropDownVerticalOffset="4dp"
+                    android:dropDownWidth="280dp"
+                    tools:ignore="LabelFor" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/border" />
+
+                <!--
+                  Barra de símbolos (acima do teclado, graças a adjustResize).
+                  Os botões com android:tag são ligados automaticamente em
+                  EditorFragment.setupSymbolKeys(): inserem o texto do tag no cursor.
+                -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:background="@color/editor_header"
+                    android:scrollbars="none"
+                    android:overScrollMode="never">
+
+                    <LinearLayout
+                        android:id="@+id/symbol_bar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp">
+
+                        <TextView
+                            style="@style/SymbolKey"
+                            android:layout_width="46dp"
+                            android:tag="TAB"
+                            android:text="Tab"
+                            android:textColor="@color/primary" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_undo"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_undo"
+                            android:contentDescription="Desfazer"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_redo"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_redo"
+                            android:contentDescription="Refazer"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_copy"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_copy"
+                            android:contentDescription="Copiar selecção"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_indent"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_indent"
+                            android:contentDescription="Indentar"
+                            app:tint="@color/text_muted" />
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_outdent"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_outdent"
+                            android:contentDescription="Remover indentação"
+                            app:tint="@color/text_muted" />
+
+                        <View
+                            android:layout_width="1dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@color/border" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_tag"
+                            style="@style/SymbolKey"
+                            android:text="&lt;/&gt;"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_brace"
+                            style="@style/SymbolKey"
+                            android:text="{ }"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_paren"
+                            style="@style/SymbolKey"
+                            android:text="( )"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btn_toolbar_quote"
+                            style="@style/SymbolKey"
+                            android:text="&quot; &quot;"
+                            android:textSize="12sp" />
+
+                        <View
+                            android:layout_width="1dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@color/border" />
+
+                        <TextView style="@style/SymbolKey" android:tag="&lt;" android:text="&lt;" />
+                        <TextView style="@style/SymbolKey" android:tag="&gt;" android:text="&gt;" />
+                        <TextView style="@style/SymbolKey" android:tag="/" android:text="/" />
+                        <TextView style="@style/SymbolKey" android:tag="=" android:text="=" />
+                        <TextView style="@style/SymbolKey" android:tag=";" android:text=";" />
+                        <TextView style="@style/SymbolKey" android:tag=":" android:text=":" />
+                        <TextView style="@style/SymbolKey" android:tag="[" android:text="[" />
+                        <TextView style="@style/SymbolKey" android:tag="]" android:text="]" />
+                        <TextView style="@style/SymbolKey" android:tag="$" android:text="$" />
+                        <TextView style="@style/SymbolKey" android:tag="-" android:text="-" />
+                        <TextView style="@style/SymbolKey" android:tag="_" android:text="_" />
+                        <TextView style="@style/SymbolKey" android:tag="." android:text="." />
+                        <TextView style="@style/SymbolKey" android:tag="," android:text="," />
+                        <TextView style="@style/SymbolKey" android:tag="#" android:text="#" />
+                        <TextView style="@style/SymbolKey" android:tag="!" android:text="!" />
+                        <TextView style="@style/SymbolKey" android:tag="&amp;" android:text="&amp;" />
+                        <TextView style="@style/SymbolKey" android:tag="|" android:text="|" />
+                        <TextView style="@style/SymbolKey" android:tag="*" android:text="*" />
+                        <TextView style="@style/SymbolKey" android:tag="+" android:text="+" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+            </LinearLayout>
+
         </LinearLayout>
 
         <!-- 4. Barra de estado -->
