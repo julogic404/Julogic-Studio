@@ -21,10 +21,10 @@
         android:paddingEnd="8dp">
 
         <ImageView
-            android:id="@+id/iv_dot"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:src="@drawable/ic_dot" />
+            android:id="@+id/iv_file_icon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_file_unknown" />
 
         <TextView
             android:id="@+id/tv_file_name"

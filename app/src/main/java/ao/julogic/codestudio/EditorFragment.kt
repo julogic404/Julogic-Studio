@@ -63,6 +63,7 @@ import ao.julogic.codestudio.model.syntax.Lang
 import ao.julogic.codestudio.model.syntax.Region
 import ao.julogic.codestudio.model.syntax.SyntaxContext
 import ao.julogic.codestudio.preview.PreviewHost
+import ao.julogic.codestudio.util.FileIcons
 import ao.julogic.codestudio.preview.PreviewSession
 import ao.julogic.codestudio.preview.PreviewWebViewClient
 import ao.julogic.codestudio.preview.SiteData
@@ -2056,15 +2057,8 @@ class EditorFragment : Fragment() {
                 icon.setColorFilter(ContextCompat.getColor(ctx, R.color.text_muted))
             } else {
                 chevron.visibility = View.INVISIBLE
-                icon.setImageResource(R.drawable.ic_dot)
-                val dot = when {
-                    nodeFile == null -> R.color.text_dim
-                    nodeFile.type == FileType.HTML -> R.color.dot_html
-                    nodeFile.type == FileType.CSS -> R.color.dot_css
-                    nodeFile.type == FileType.JS -> R.color.dot_js
-                    else -> R.color.dot_text
-                }
-                icon.setColorFilter(ContextCompat.getColor(ctx, dot))
+                icon.clearColorFilter()
+                icon.setImageResource(FileIcons.forName(node.name))
             }
 
             val isActive = nodeFile != null && nodeFile.id == activeId

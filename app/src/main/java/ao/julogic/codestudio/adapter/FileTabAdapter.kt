@@ -8,8 +8,8 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import ao.julogic.codestudio.R
-import ao.julogic.codestudio.model.FileType
 import ao.julogic.codestudio.model.ProjectFile
+import ao.julogic.codestudio.util.FileIcons
 
 class FileTabAdapter(
     private val onSelect: (ProjectFile) -> Unit,
@@ -44,13 +44,7 @@ class FileTabAdapter(
                 if (isActive) R.color.primary else R.color.text_muted)
         )
         holder.indicator.visibility = if (isActive) View.VISIBLE else View.INVISIBLE
-        val dotColor = when (file.type) {
-            FileType.HTML -> R.color.dot_html
-            FileType.CSS -> R.color.dot_css
-            FileType.JS -> R.color.dot_js
-            FileType.TEXT -> R.color.dot_text
-        }
-        holder.dot.setColorFilter(ContextCompat.getColor(holder.itemView.context, dotColor))
+        holder.icon.setImageResource(FileIcons.forName(file.baseName))
         holder.itemView.setOnClickListener { onSelect(file) }
         holder.btnClose.setOnClickListener { onClose(file) }
         holder.btnClose.visibility = if (files.size > 1) View.VISIBLE else View.GONE
@@ -60,7 +54,7 @@ class FileTabAdapter(
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvName: TextView = view.findViewById(R.id.tv_file_name)
-        val dot: ImageView = view.findViewById(R.id.iv_dot)
+        val icon: ImageView = view.findViewById(R.id.iv_file_icon)
         val indicator: View = view.findViewById(R.id.active_indicator)
         val btnClose: ImageView = view.findViewById(R.id.btn_close_tab)
     }
