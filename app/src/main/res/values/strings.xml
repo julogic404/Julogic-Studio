@@ -17,35 +17,26 @@
     <string name="home_badge_new_resources">NOVO</string>
     <string name="home_toast_new_templates">%1$d novos templates disponíveis</string>
 
-    <!-- Facebook invite dialog -->
-    <string name="dialog_fb_title">Não perca nada da JuLogic404</string>
-    <string name="dialog_fb_subtitle">Siga a nossa página no Facebook e fique a par de todas as novidades, templates e atualizações.</string>
-    <string name="dialog_fb_button">SEGUIR AGORA</string>
-    <string name="dialog_fb_close">Fechar</string>
-
     <!-- Update -->
     <string name="update_current_version">Versão atual: %1$s</string>
     <string name="update_btn_check_app">Verificar atualizações da app</string>
     <string name="update_btn_check_resources">Verificar atualizações de recursos</string>
     <string name="update_checking">A verificar…</string>
-    <string name="update_up_to_date">A versão atual já é a mais recente</string>
-    <string name="update_templates_up_to_date">Recursos já estão atualizados</string>
-    <string name="update_new_available">Nova versão disponível: %1$s</string>
-    <string name="update_new_templates">%1$d novos templates disponíveis</string>
-    <string name="update_error">Erro: %1$s</string>
+    <string name="update_up_to_date">A versão atual é a mais recente</string>
+    <string name="update_templates_up_to_date">Recursos já atualizados</string>
+    <string name="update_available">Atualizações disponíveis</string>
+    <string name="update_error_connection">Erro de conexão, verifique a internet</string>
+    <string name="update_error_server">Erro no servidor</string>
     <string name="update_release_date">Data de lançamento: %1$s</string>
     <string name="update_size">Tamanho: %1$s</string>
     <string name="update_dialog_title">Versão %1$s</string>
     <string name="update_download">Descarregar</string>
     <string name="update_later">Mais tarde</string>
-    <string name="update_menu_info">Informações da versão</string>
     <string name="update_footer_hint">Informações da versão</string>
     <string name="update_downloading">A descarregar: %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_indeterminate">A descarregar… %1$s</string>
     <string name="update_download_done">Descarregado. A abrir instalador…</string>
-    <string name="update_download_failed">Falha no download: %1$s</string>
     <string name="update_install_blocked">Autorize \"Fontes desconhecidas\" para instalar</string>
-    <string name="update_no_download_url">Esta versão não tem URL de download</string>
 
     <!-- Force update -->
     <string name="force_update_title">Actualização obrigatória</string>
@@ -70,6 +61,8 @@
     <string name="settings_console_error_desc">Expande o console automaticamente quando surge um erro</string>
     <string name="settings_warn_unsaved_title">Avisar ao sair sem guardar</string>
     <string name="settings_warn_unsaved_desc">Mostra um aviso ao sair do editor com alterações por guardar</string>
+    <string name="settings_split_suggestions_title">Sugestões no modo dividido</string>
+    <string name="settings_split_suggestions_desc">Mostra sugestões de código enquanto o preview está visível</string>
     <string name="settings_reset">Restaurar predefinições</string>
     <string name="settings_reset_done">Definições restauradas</string>
 
@@ -85,6 +78,10 @@
     <string name="integrity_reason_label">Motivo</string>
     <string name="integrity_blocked_title">Integridade comprometida</string>
     <string name="integrity_blocked_msg">Este APK não corresponde à assinatura oficial (%1$s). A aplicação vai fechar por segurança.</string>
+
+    <!-- Diálogos -->
+    <string name="dialog_loading_project_title">A abrir projeto</string>
+    <string name="dialog_loading_project_hint">Projetos grandes podem demorar alguns segundos…</string>
 
     <!-- Actions -->
     <string name="action_back">Voltar</string>

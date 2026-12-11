@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -32,7 +31,7 @@ object PermissionsBootstrap {
         val prefs = activity.getSharedPreferences(PREFS, 0)
         if (prefs.getBoolean(KEY_ASKED, false)) return
 
-        AlertDialog.Builder(activity)
+        AppDialog.builder(activity)
             .setTitle("Permissões necessárias")
             .setMessage(
                 "Para funcionar plenamente o JuLogic Studio precisa de:\n\n" +
@@ -85,7 +84,7 @@ object PermissionsBootstrap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             !Environment.isExternalStorageManager()
         ) {
-            AlertDialog.Builder(activity)
+            AppDialog.builder(activity)
                 .setTitle("Acesso a todos os ficheiros")
                 .setMessage("Permita o acesso completo ao armazenamento para guardar/abrir os seus projectos em Downloads.")
                 .setPositiveButton("Abrir definições") { _, _ ->
@@ -110,7 +109,7 @@ object PermissionsBootstrap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !activity.packageManager.canRequestPackageInstalls()
         ) {
-            AlertDialog.Builder(activity)
+            AppDialog.builder(activity)
                 .setTitle("Instalar actualizações")
                 .setMessage("Autorize a instalação de apps desta origem para aplicar actualizações automáticas.")
                 .setPositiveButton("Autorizar") { _, _ ->

@@ -6,6 +6,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -34,15 +35,15 @@ class ConsoleAdapter(
         holder.tvTime.text = timeFormat.format(Date(entry.timestamp))
         holder.tvMessage.text = entry.message
 
-        val (colorRes, symbol) = when (entry.type) {
-            "error" -> R.color.console_error to "\u2716"   // ✖
-            "warn"  -> R.color.console_warn  to "\u26A0"   // ⚠
-            "info"  -> R.color.console_info  to "\u2139"   // ℹ
-            else    -> R.color.console_log   to "\u203A"   // ›
+        val (colorRes, iconRes) = when (entry.type) {
+            "error" -> R.color.console_error to R.drawable.ic_close
+            "warn"  -> R.color.console_warn  to R.drawable.ic_warning
+            "info"  -> R.color.console_info  to R.drawable.ic_info
+            else    -> R.color.console_log   to R.drawable.ic_chevron_right
         }
         val color = ContextCompat.getColor(ctx, colorRes)
-        holder.tvLevel.text = symbol
-        holder.tvLevel.setTextColor(color)
+        holder.ivLevel.setImageResource(iconRes)
+        holder.ivLevel.setColorFilter(color)
         holder.tvMessage.setTextColor(color)
 
         val bgColor = when (entry.type) {
@@ -70,7 +71,7 @@ class ConsoleAdapter(
     override fun getItemCount() = entries.size
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val tvLevel: TextView = view.findViewById(R.id.tv_console_level)
+        val ivLevel: ImageView = view.findViewById(R.id.iv_console_level)
         val tvTime: TextView = view.findViewById(R.id.tv_console_time)
         val tvMessage: TextView = view.findViewById(R.id.tv_console_message)
         val tvCount: TextView = view.findViewById(R.id.tv_console_count)

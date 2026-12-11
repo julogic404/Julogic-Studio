@@ -8,15 +8,14 @@
     android:paddingVertical="3dp"
     android:longClickable="true">
 
-    <TextView
-        android:id="@+id/tv_console_level"
-        android:layout_width="16dp"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:fontFamily="monospace"
-        android:textSize="11sp"
-        android:textStyle="bold"
-        android:layout_marginEnd="6dp" />
+    <ImageView
+        android:id="@+id/iv_console_level"
+        android:layout_width="14dp"
+        android:layout_height="14dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="6dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
 
     <TextView
         android:id="@+id/tv_console_time"

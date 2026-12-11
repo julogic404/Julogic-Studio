@@ -259,8 +259,9 @@
                     android:layout_height="0dp"
                     android:layout_weight="1" />
 
-                <!-- Consola -->
+                <!-- Consola: recolhida por omissão; abre pelo ícone da barra de estado -->
                 <LinearLayout
+                    android:id="@+id/console_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
@@ -565,6 +566,14 @@
                     android:dropDownWidth="280dp"
                     tools:ignore="LabelFor" />
 
+                <!-- Contentor da barra de símbolos: só visível quando o teclado está aberto -->
+                <LinearLayout
+                    android:id="@+id/symbol_bar_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -692,6 +701,7 @@
                         <TextView style="@style/SymbolKey" android:tag="+" android:text="+" />
                     </LinearLayout>
                 </HorizontalScrollView>
+                </LinearLayout>
             </LinearLayout>
 
         </LinearLayout>
@@ -705,39 +715,83 @@
         <LinearLayout
             android:id="@+id/status_bar"
             android:layout_width="match_parent"
-            android:layout_height="24dp"
+            android:layout_height="28dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:background="@color/statusbar_bg">
 
-            <TextView
-                android:id="@+id/tv_status_cursor"
-                style="@style/StatusText"
-                android:text="Lin 1, Col 1" />
-
-            <TextView
-                style="@style/StatusText"
-                android:layout_marginStart="12dp"
-                android:text="UTF-8" />
-
-            <View
+            <!-- Esquerda: posição do cursor e codificação -->
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center_vertical|start">
 
-            <TextView
-                android:id="@+id/tv_status_saved"
-                style="@style/StatusText"
-                android:text="Sem alterações" />
+                <TextView
+                    android:id="@+id/tv_status_cursor"
+                    style="@style/StatusText"
+                    android:text="Lin 1, Col 1" />
 
-            <TextView
-                android:id="@+id/tv_status_lang"
-                style="@style/StatusText"
-                android:layout_marginStart="12dp"
-                android:textColor="@color/primary"
-                tools:text="HTML" />
+                <TextView
+                    style="@style/StatusText"
+                    android:layout_marginStart="12dp"
+                    android:text="UTF-8" />
+            </LinearLayout>
+
+            <!-- Centro: console recolhida (só o ícone; o número de erros/avisos aparece entre parênteses) -->
+            <LinearLayout
+                android:id="@+id/btn_status_console"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Console">
+
+                <ImageView
+                    android:id="@+id/icon_status_console"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_terminal"
+                    app:tint="@color/text_muted" />
+
+                <TextView
+                    android:id="@+id/tv_status_console_count"
+                    style="@style/StatusText"
+                    android:layout_marginStart="4dp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:text="(3)" />
+            </LinearLayout>
+
+            <!-- Direita: estado de gravação e tipo do ficheiro -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center_vertical|end">
+
+                <TextView
+                    android:id="@+id/tv_status_saved"
+                    style="@style/StatusText"
+                    android:text="Sem alterações" />
+
+                <TextView
+                    android:id="@+id/tv_status_lang"
+                    style="@style/StatusText"
+                    android:layout_marginStart="12dp"
+                    android:textColor="@color/primary"
+                    tools:text="HTML" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

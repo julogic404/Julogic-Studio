@@ -1,17 +1,11 @@
 package ao.julogic.codestudio
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.Window
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatDialog
 import androidx.fragment.app.Fragment
 import ao.julogic.codestudio.databinding.FragmentHomeBinding
 import ao.julogic.codestudio.update.UpdateService
@@ -31,7 +25,7 @@ class HomeFragment : Fragment() {
 
         binding.tvVersion.text = getString(R.string.home_version_footer, BuildConfig.VERSION_NAME)
 
-        binding.cardStart.setOnClickListener { showFacebookInviteDialog { openFragment(EditorFragment()) } }
+        binding.cardStart.setOnClickListener { openFragment(EditorFragment()) }
         binding.cardSettings.setOnClickListener { openFragment(SettingsFragment()) }
         binding.cardUpdate.setOnClickListener { openFragment(UpdateFragment()) }
 
@@ -73,42 +67,6 @@ class HomeFragment : Fragment() {
         }
     }
 
-
-    private fun showFacebookInviteDialog(onDismiss: () -> Unit) {
-        val ctx = requireContext()
-        val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_follow_facebook, null)
-        val dialog = AppCompatDialog(ctx).apply {
-            requestWindowFeature(Window.FEATURE_NO_TITLE)
-            setContentView(view)
-            setCancelable(true)
-            window?.setBackgroundDrawableResource(android.R.color.transparent)
-            window?.setLayout(
-                (resources.displayMetrics.widthPixels * 0.9f).toInt(),
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        val handler = Handler(Looper.getMainLooper())
-        val autoClose = Runnable { if (dialog.isShowing) dialog.dismiss() }
-
-        view.findViewById<View>(R.id.btn_close).setOnClickListener { dialog.dismiss() }
-        view.findViewById<View>(R.id.btn_follow).setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://facebook.com/julogic404")))
-            } catch (_: Exception) {
-                Toast.makeText(ctx, "Não foi possível abrir o link", Toast.LENGTH_SHORT).show()
-            }
-            dialog.dismiss()
-        }
-
-        dialog.setOnDismissListener {
-            handler.removeCallbacks(autoClose)
-            onDismiss()
-        }
-
-        dialog.show()
-        handler.postDelayed(autoClose, 20_000L)
-    }
 
     private fun openFragment(f: Fragment) {
         parentFragmentManager.beginTransaction()

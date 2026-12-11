@@ -5,12 +5,12 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
-import androidx.appcompat.widget.PopupMenu
 import ao.julogic.codestudio.databinding.FragmentUpdateBinding
 import ao.julogic.codestudio.update.ApkDownloader
+import ao.julogic.codestudio.update.UpdateError
 import ao.julogic.codestudio.update.UpdateService
+import ao.julogic.codestudio.util.AppDialog
 import java.io.File
 import java.util.Locale
 
@@ -33,34 +33,27 @@ class UpdateFragment : Fragment() {
         binding.tvVersion.text = getString(R.string.update_current_version, vName)
 
         binding.btnBack.setOnClickListener { parentFragmentManager.popBackStack() }
-        binding.btnMenu.setOnClickListener { showOverflow(it) }
         binding.btnCheckApp.setOnClickListener { checkApp() }
         binding.btnCheckResources.setOnClickListener { checkResources() }
-    }
-
-    private fun showOverflow(anchor: View) {
-        val popup = PopupMenu(requireContext(), anchor)
-        popup.menu.add(getString(R.string.update_menu_info))
-        popup.setOnMenuItemClickListener {
-            AlertDialog.Builder(requireContext())
-                .setTitle(getString(R.string.update_menu_info))
-                .setMessage(
-                    "JuLogic Studio ${BuildConfig.VERSION_NAME}\n" +
-                    "Build ${BuildConfig.VERSION_CODE}"
-                )
-                .setPositiveButton("OK", null)
-                .show()
-            true
-        }
-        popup.show()
     }
 
     private fun setStatus(text: String) { binding.tvStatus.text = text }
 
     private fun clearError() { binding.tvErrorBanner.visibility = View.GONE }
 
-    private fun showError(msg: String) {
-        binding.tvErrorBanner.text = getString(R.string.update_error, msg)
+    /**
+     * Mostra SÓ a mensagem curta do tipo de erro. Nunca expõe detalhes técnicos
+     * (host, URL, código HTTP, texto da exceção).
+     */
+    private fun showError(error: UpdateError) {
+        val msg = getString(
+            when (error) {
+                UpdateError.CONNECTION -> R.string.update_error_connection
+                UpdateError.SERVER -> R.string.update_error_server
+            }
+        )
+        setStatus("")
+        binding.tvErrorBanner.text = msg
         binding.tvErrorBanner.visibility = View.VISIBLE
     }
 
@@ -83,23 +76,23 @@ class UpdateFragment : Fragment() {
             binding.btnCheckApp.isEnabled = true
             hideCheckProgress()
             when {
-                err != null -> {
-                    setStatus(getString(R.string.update_error, err))
-                    showError(err)
+                err != null -> showError(err)
+                hasUpdate && info != null && info.downloadUrl.isNullOrBlank() -> {
+                    // Há versão nova mas o JSON não diz onde descarregar: dados em falta no servidor.
+                    showError(UpdateError.SERVER)
                 }
                 hasUpdate && info != null -> {
                     binding.tvReleaseDate.text = getString(R.string.update_release_date, info.releaseDate ?: "--")
                     binding.tvSize.text = getString(R.string.update_size, info.size ?: "--")
-                    setStatus(getString(R.string.update_new_available, info.versionName))
+                    setStatus(getString(R.string.update_available))
                     val changelog = if (info.changelog.isEmpty()) "—" else info.changelog.joinToString("\n") { "• $it" }
-                    AlertDialog.Builder(requireContext())
+                    AppDialog.builder(requireContext())
                         .setTitle(getString(R.string.update_dialog_title, info.versionName))
                         .setMessage(changelog)
                         .setPositiveButton(R.string.update_download) { _, _ ->
                             val url = info.downloadUrl
                             if (url.isNullOrBlank()) {
-                                setStatus(getString(R.string.update_no_download_url))
-                                showError(getString(R.string.update_no_download_url))
+                                showError(UpdateError.SERVER)
                             } else {
                                 startDownload(url, info.versionName)
                             }
@@ -152,14 +145,15 @@ class UpdateFragment : Fragment() {
             override fun onFailed(reason: String) {
                 if (!isAdded) return
                 binding.downloadProgressContainer.visibility = View.GONE
-                setStatus(getString(R.string.update_download_failed, reason))
-                showError(getString(R.string.update_download_failed, reason))
+                // Sem detalhes técnicos: sem internet = conexão; com internet = servidor/ficheiro.
+                showError(
+                    if (UpdateService.isOnline(requireContext())) UpdateError.SERVER else UpdateError.CONNECTION
+                )
             }
 
             override fun onInstallBlocked() {
                 if (!isAdded) return
                 setStatus(getString(R.string.update_install_blocked))
-                showError(getString(R.string.update_install_blocked))
             }
         })
     }
@@ -187,13 +181,8 @@ class UpdateFragment : Fragment() {
             binding.btnCheckResources.isEnabled = true
             hideCheckProgress()
             when {
-                err != null -> {
-                    setStatus(getString(R.string.update_error, err))
-                    showError(err)
-                }
-                hasUpdate && info != null -> {
-                    setStatus(getString(R.string.update_new_templates, info.templates.size))
-                }
+                err != null -> showError(err)
+                hasUpdate && info != null -> setStatus(getString(R.string.update_available))
                 else -> setStatus(getString(R.string.update_templates_up_to_date))
             }
         }

@@ -3,8 +3,8 @@ package ao.julogic.codestudio.update
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import androidx.appcompat.app.AlertDialog
 import ao.julogic.codestudio.R
+import ao.julogic.codestudio.util.AppDialog
 
 /**
  * Bloqueio de actualização obrigatória (`force:true`).
@@ -53,7 +53,7 @@ object ForceUpdateGate {
             append(changelog)
         }
 
-        val builder = AlertDialog.Builder(activity)
+        val builder = AppDialog.builder(activity)
             .setTitle(R.string.force_update_title)
             .setMessage(msg)
             .setCancelable(false)

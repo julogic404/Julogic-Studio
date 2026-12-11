@@ -24,6 +24,7 @@ class SettingsFragment : Fragment() {
         const val KEY_AUTO_UPDATE = "auto_update_check"
         const val KEY_CONSOLE_ERROR = "console_open_on_error"
         const val KEY_WARN_UNSAVED = "warn_unsaved_exit"
+        const val KEY_SPLIT_SUGGESTIONS = "split_suggestions"
         const val DEFAULT_FONT_SIZE = 14
     }
 
@@ -42,8 +43,9 @@ class SettingsFragment : Fragment() {
         binding.switchAutosave.isChecked = prefs.getBoolean(KEY_AUTOSAVE, true)
         binding.switchKeepAwake.isChecked = prefs.getBoolean(KEY_KEEP_AWAKE, false)
         binding.switchAutoUpdate.isChecked = prefs.getBoolean(KEY_AUTO_UPDATE, true)
-        binding.switchConsoleError.isChecked = prefs.getBoolean(KEY_CONSOLE_ERROR, true)
+        binding.switchConsoleError.isChecked = prefs.getBoolean(KEY_CONSOLE_ERROR, false)
         binding.switchWarnUnsaved.isChecked = prefs.getBoolean(KEY_WARN_UNSAVED, true)
+        binding.switchSplitSuggestions.isChecked = prefs.getBoolean(KEY_SPLIT_SUGGESTIONS, true)
 
         binding.switchAutorun.setOnCheckedChangeListener { _, v ->
             prefs.edit().putBoolean(KEY_AUTORUN, v).apply()
@@ -62,6 +64,9 @@ class SettingsFragment : Fragment() {
         }
         binding.switchWarnUnsaved.setOnCheckedChangeListener { _, v ->
             prefs.edit().putBoolean(KEY_WARN_UNSAVED, v).apply()
+        }
+        binding.switchSplitSuggestions.setOnCheckedChangeListener { _, v ->
+            prefs.edit().putBoolean(KEY_SPLIT_SUGGESTIONS, v).apply()
         }
 
         val size = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE)
@@ -92,8 +97,9 @@ class SettingsFragment : Fragment() {
             binding.switchAutosave.isChecked = true
             binding.switchKeepAwake.isChecked = false
             binding.switchAutoUpdate.isChecked = true
-            binding.switchConsoleError.isChecked = true
+            binding.switchConsoleError.isChecked = false
             binding.switchWarnUnsaved.isChecked = true
+            binding.switchSplitSuggestions.isChecked = true
             binding.tvFontSize.text = "${DEFAULT_FONT_SIZE}sp"
             binding.seekFontSize.progress = DEFAULT_FONT_SIZE - 10
             Toast.makeText(requireContext(), R.string.settings_reset_done, Toast.LENGTH_SHORT).show()

@@ -12,6 +12,7 @@ import android.widget.TextView
 import ao.julogic.codestudio.R
 import ao.julogic.codestudio.model.SuggestionItem
 import ao.julogic.codestudio.model.SuggestionKind
+import ao.julogic.codestudio.util.AppDialog
 
 
 class TagSuggestionAdapter(
@@ -78,7 +79,7 @@ class TagSuggestionAdapter(
                     }
                 }
             }
-            android.app.AlertDialog.Builder(context)
+            AppDialog.builder(context)
                 .setTitle("${item.kind.badge}  ${item.label}")
                 .setMessage(message)
                 .setPositiveButton("OK", null)

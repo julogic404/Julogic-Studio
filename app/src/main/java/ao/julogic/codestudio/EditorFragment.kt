@@ -10,9 +10,11 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -22,6 +24,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.JavascriptInterface
@@ -55,6 +58,7 @@ import ao.julogic.codestudio.model.PreviewRouter
 import ao.julogic.codestudio.model.ProjectFile
 import ao.julogic.codestudio.model.ProjectOps
 import ao.julogic.codestudio.model.ProjectPaths
+import ao.julogic.codestudio.model.ProjectSnapshot
 import ao.julogic.codestudio.model.ProjectTree
 import ao.julogic.codestudio.model.TreeNode
 import ao.julogic.codestudio.model.syntax.EditorTheme
@@ -63,6 +67,7 @@ import ao.julogic.codestudio.model.syntax.Lang
 import ao.julogic.codestudio.model.syntax.Region
 import ao.julogic.codestudio.model.syntax.SyntaxContext
 import ao.julogic.codestudio.preview.PreviewHost
+import ao.julogic.codestudio.util.AppDialog
 import ao.julogic.codestudio.util.FileIcons
 import ao.julogic.codestudio.preview.PreviewSession
 import ao.julogic.codestudio.preview.PreviewWebViewClient
@@ -112,8 +117,22 @@ class EditorFragment : Fragment() {
     private var consoleFilter: String = "all"  // all|error|warn|info|log
 
 
-    private val undoStack = mutableListOf<Pair<Int, String>>()
-    private val redoStack = mutableListOf<Pair<Int, String>>()
+    // Histórico por ficheiro (id), agrupado por pausas e com limite de memória.
+    private class UndoEntry(val fileId: String, val content: String)
+    private val undoStack = mutableListOf<UndoEntry>()
+    private val redoStack = mutableListOf<UndoEntry>()
+    private var undoChars = 0L                 // total de caracteres guardados em undoStack
+    private var lastEditAt = 0L                // uptimeMillis da última digitação
+    private var lastEditFileId: String? = null
+    private var startsNewUndoGroup = false
+    private var undoBeforeText = ""
+
+    // Modo de vista actual (editor | preview | split) e teclado
+    private var viewMode = "split"
+    private var consoleShown = false   // a consola vive recolhida no ícone da barra de estado
+    private var keyboardVisible = false
+    private var keyboardLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private var loadingDialog: AlertDialog? = null
     private var isInternalTextChange = false
     private var highlightRunnable: Runnable? = null
     private val highlighter = EditorHighlighter()
@@ -167,6 +186,9 @@ class EditorFragment : Fragment() {
         private const val KEY_DISK_KNOWN = "disk_known_json"
         private const val KEY_PREVIEW_SPA = "preview_spa_fallback"
         private const val KEY_EDITOR_THEME = "editor_theme"
+        private const val UNDO_GROUP_MS = 900L          // pausa que fecha um grupo de digitação
+        private const val MAX_UNDO_ENTRIES = 200
+        private const val MAX_UNDO_CHARS = 6_000_000L   // ~12 MB de texto no pior caso
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -193,7 +215,7 @@ class EditorFragment : Fragment() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
-                        AlertDialog.Builder(requireContext())
+                        AppDialog.builder(requireContext())
                             .setTitle("Alterações por guardar")
                             .setMessage("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?")
                             .setPositiveButton("Sair") { _, _ ->
@@ -235,6 +257,7 @@ class EditorFragment : Fragment() {
         runLoggedStep("setup_console") { setupConsole() }
         runLoggedStep("setup_toolbar") { setupToolbar() }
         runLoggedStep("setup_editor_toolbar") { setupEditorToolbar() }
+        runLoggedStep("setup_keyboard_toolbar") { setupKeyboardAwareToolbar() }
         runLoggedStep("setup_editor") { setupEditor() }
         runLoggedStep("setup_drawer") { setupDrawer() }
         runLoggedStep("setup_explorer") { setupExplorer() }
@@ -381,8 +404,7 @@ class EditorFragment : Fragment() {
         openFileIds.clear()
         expandedFolders.clear()
         activeFileIndex = 0
-        undoStack.clear()
-        redoStack.clear()
+        clearUndoHistory()
         files.firstOrNull()?.let { expandAncestors(it.name) }
     }
 
@@ -400,7 +422,7 @@ class EditorFragment : Fragment() {
 
     private fun closeProject() {
         if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
-            AlertDialog.Builder(requireContext())
+            AppDialog.builder(requireContext())
                 .setTitle("Alterações por guardar")
                 .setMessage("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?")
                 .setPositiveButton("Sair") { _, _ -> performCloseProject() }
@@ -412,7 +434,7 @@ class EditorFragment : Fragment() {
     }
 
     private fun confirmCloseProject() {
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Sair do projeto")
             .setMessage("Tem certeza que deseja sair? Todo código não salvo será perdido.")
             .setPositiveButton("Sair") { _, _ -> performCloseProject() }
@@ -447,13 +469,12 @@ class EditorFragment : Fragment() {
         // First, save current project to storage if it has a name
         val input = EditText(requireContext()).apply {
             hint = "Nome do projeto"
-            setPadding(48, 32, 48, 32)
         }
 
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Novo projeto")
             .setMessage("O projeto atual será salvo automaticamente. Digite o nome do novo projeto:")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Criar") { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) {
@@ -514,7 +535,7 @@ class EditorFragment : Fragment() {
 
             val names = projects.map { it.name }.toTypedArray()
 
-            AlertDialog.Builder(requireContext())
+            AppDialog.builder(requireContext())
                 .setTitle("Projetos salvos")
                 .setItems(names) { _, which ->
                     showProjectOptionsDialog(projects[which])
@@ -525,9 +546,9 @@ class EditorFragment : Fragment() {
     }
 
     private fun showProjectOptionsDialog(projectDir: File) {
-        val options = arrayOf("📂 Abrir", "✏️ Renomear", "📋 Copiar", "🗑️ Apagar")
+        val options = arrayOf("Abrir", "Renomear", "Copiar", "Apagar")
 
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle(projectDir.name)
             .setItems(options) { _, which ->
                 when (which) {
@@ -541,14 +562,60 @@ class EditorFragment : Fragment() {
             .show()
     }
 
+    /**
+     * Abrir um projeto pode envolver muitos ficheiros: gravar o actual e ler o novo (E/S)
+     * corre numa thread de fundo, com um diálogo de carregamento a indicar que a app
+     * está a trabalhar. Só a aplicação do resultado volta à thread principal.
+     */
     private fun openProjectFromStorage(projectDir: File) {
-        // Save current project first
         saveCurrentFile()
-        currentProjectName?.let {
-            try { persistToDisk(it) } catch (_: Exception) {}
-        }
+        val ctx = requireContext()
 
-        val snapshot = ProjectManager.loadSnapshot(projectDir)
+        // Cópias para a thread de fundo (a UI pode continuar a existir sem partilhar estado)
+        val currentName = currentProjectName
+        val filesCopy = files.map { it.copy() }
+        val foldersCopy = folders.toSet()
+        val assetsCopy = assets.toSet()
+        val knownCopy = knownOnDisk
+
+        val loading = AppDialog.loading(
+            ctx,
+            getString(R.string.dialog_loading_project_title),
+            projectDir.name + "\n" + getString(R.string.dialog_loading_project_hint)
+        )
+        loadingDialog = loading
+        loading.show()
+
+        Thread({
+            if (currentName != null) {
+                try {
+                    ProjectManager.saveProject(currentName, filesCopy, foldersCopy, assetsCopy, knownCopy)
+                } catch (_: Exception) { /* falha a gravar o projeto anterior não impede de abrir o novo */ }
+            }
+            var snapshot: ProjectSnapshot? = null
+            var failed = false
+            try {
+                snapshot = ProjectManager.loadSnapshot(projectDir)
+            } catch (t: Throwable) {
+                failed = true
+                logError("openProjectFromStorage.load", t)
+            }
+            activity?.runOnUiThread {
+                if (!isAdded || _binding == null) {
+                    if (loading.isShowing) loading.dismiss()
+                    return@runOnUiThread
+                }
+                applyOpenedProject(projectDir, snapshot, failed)
+                // Fecha o diálogo depois de a UI ter processado o conteúdo novo
+                binding.root.post {
+                    if (loading.isShowing) loading.dismiss()
+                    if (loadingDialog === loading) loadingDialog = null
+                }
+            }
+        }, "open-project").start()
+    }
+
+    private fun applyOpenedProject(projectDir: File, snapshot: ProjectSnapshot?, failed: Boolean) {
         if (snapshot != null) {
             currentProjectName = projectDir.name
             currentTemplateId = null
@@ -563,6 +630,8 @@ class EditorFragment : Fragment() {
             if (snapshot.truncated) {
                 Toast.makeText(requireContext(), "Projeto muito grande: só parte foi carregada (o resto não é tocado)", Toast.LENGTH_LONG).show()
             }
+        } else if (failed) {
+            Toast.makeText(requireContext(), "Não foi possível abrir o projeto", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(requireContext(), "Projeto vazio ou sem ficheiros de texto editáveis", Toast.LENGTH_SHORT).show()
         }
@@ -572,11 +641,10 @@ class EditorFragment : Fragment() {
     private fun renameProjectDialog(projectDir: File) {
         val input = EditText(requireContext()).apply {
             setText(projectDir.name)
-            setPadding(48, 32, 48, 32)
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Renomear projeto")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Renomear") { _, _ ->
                 val newName = input.text.toString().trim()
                 if (newName.isNotEmpty()) {
@@ -599,11 +667,10 @@ class EditorFragment : Fragment() {
     private fun copyProjectDialog(projectDir: File) {
         val input = EditText(requireContext()).apply {
             setText("${projectDir.name}-copia")
-            setPadding(48, 32, 48, 32)
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Copiar projeto")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Copiar") { _, _ ->
                 val newName = input.text.toString().trim()
                 if (newName.isNotEmpty()) {
@@ -620,7 +687,7 @@ class EditorFragment : Fragment() {
     }
 
     private fun deleteProjectDialog(projectDir: File) {
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Apagar projeto")
             .setMessage("Tem certeza que deseja apagar '${projectDir.name}'? Esta ação não pode ser desfeita.")
             .setPositiveButton("Apagar") { _, _ ->
@@ -814,7 +881,7 @@ class EditorFragment : Fragment() {
     }
 
     private fun confirmClearSiteData() {
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Limpar dados do site")
             .setMessage(
                 "Apaga localStorage, sessionStorage, IndexedDB e cookies que este projeto guardou na " +
@@ -837,7 +904,7 @@ class EditorFragment : Fragment() {
     private fun isConsoleOpenOnErrorEnabled(): Boolean {
         return requireContext()
             .getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
-            .getBoolean(SettingsFragment.KEY_CONSOLE_ERROR, true)
+            .getBoolean(SettingsFragment.KEY_CONSOLE_ERROR, false)
     }
 
     private fun isWarnUnsavedEnabled(): Boolean {
@@ -876,10 +943,8 @@ class EditorFragment : Fragment() {
                 updateConsoleCount()
 
                 // Expandir automaticamente ao surgir um erro (conforme definições)
-                if (type == "error" && isConsoleOpenOnErrorEnabled() && bindingRef.consoleBody.visibility != View.VISIBLE) {
-                    bindingRef.consoleBody.visibility = View.VISIBLE
-                    bindingRef.consoleFiltersScroll.visibility = View.VISIBLE
-                    bindingRef.iconConsoleArrow.setImageResource(R.drawable.ic_chevron_down)
+                if (type == "error" && isConsoleOpenOnErrorEnabled() && !consoleShown) {
+                    setConsoleShown(true)
                 }
                 if (displayedEntries.isNotEmpty()) {
                     bindingRef.recyclerConsole.scrollToPosition(displayedEntries.size - 1)
@@ -927,14 +992,20 @@ class EditorFragment : Fragment() {
             layoutManager = LinearLayoutManager(context)
             adapter = consoleAdapter
         }
-        binding.btnConsoleToggle.setOnClickListener {
-            val isVisible = binding.consoleBody.visibility == View.VISIBLE
-            val newVis = if (isVisible) View.GONE else View.VISIBLE
-            binding.consoleBody.visibility = newVis
-            binding.consoleFiltersScroll.visibility = newVis
-            binding.iconConsoleArrow.setImageResource(
-                if (isVisible) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down
-            )
+        // Tocar no cabeçalho recolhe a consola de volta ao ícone da barra de estado
+        binding.btnConsoleToggle.setOnClickListener { setConsoleShown(false) }
+        binding.btnStatusConsole.setOnClickListener {
+            if (consoleShown) {
+                setConsoleShown(false)
+            } else {
+                // No modo só-editor não há preview onde mostrar a consola: passa a Dividido
+                if (viewMode == "editor") showView("split")
+                setConsoleShown(true)
+            }
+        }
+        // Em modo Dividido a consola ocupa só parte do preview (acompanha o divisor)
+        binding.previewContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (consoleShown) applyConsoleHeight()
         }
         binding.btnConsoleClear.setOnClickListener {
             consoleEntries.clear()
@@ -978,6 +1049,41 @@ class EditorFragment : Fragment() {
         }
         updateFilterChipStyles()
         refreshConsoleView()
+        updateConsoleCount()
+    }
+
+    private fun setConsoleShown(show: Boolean) {
+        consoleShown = show
+        applyConsoleVisibility()
+        updateConsoleCount() // actualiza a cor do ícone (activo/inactivo)
+    }
+
+    /** A consola vê-se só se o utilizador a abriu E existe preview (modos Dividido/Preview). */
+    private fun applyConsoleVisibility() {
+        val b = _binding ?: return
+        val show = consoleShown && viewMode != "editor"
+        b.consoleContainer.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            b.consoleBody.visibility = View.VISIBLE
+            b.consoleFiltersScroll.visibility = View.VISIBLE
+            b.iconConsoleArrow.setImageResource(R.drawable.ic_chevron_down)
+            applyConsoleHeight()
+            if (displayedEntries.isNotEmpty()) b.recyclerConsole.scrollToPosition(displayedEntries.size - 1)
+        }
+    }
+
+    private fun applyConsoleHeight() {
+        val b = _binding ?: return
+        val density = resources.displayMetrics.density
+        val full = (200 * density).toInt()
+        val target = if (viewMode == "split") {
+            (b.previewContainer.height * 0.4f).toInt().coerceIn((96 * density).toInt(), full)
+        } else full
+        val lp = b.consoleBody.layoutParams
+        if (lp.height != target) {
+            lp.height = target
+            b.consoleBody.layoutParams = lp
+        }
     }
 
     private fun updateFilterChipStyles() {
@@ -1024,6 +1130,27 @@ class EditorFragment : Fragment() {
         binding.badgeWarnings.apply {
             text = warns.toString()
             visibility = if (warns > 0) View.VISIBLE else View.GONE
+        }
+
+        // Ícone da barra de estado: "(n)" só quando há erros/avisos; cor = gravidade
+        val ctx = context ?: return
+        val total = errors + warns
+        val colorRes = when {
+            errors > 0 -> R.color.console_error
+            warns > 0 -> R.color.console_warn
+            consoleShown -> R.color.primary
+            else -> R.color.text_muted
+        }
+        val color = ContextCompat.getColor(ctx, colorRes)
+        binding.iconStatusConsole.setColorFilter(color)
+        binding.tvStatusConsoleCount.apply {
+            if (total > 0) {
+                text = "($total)"
+                setTextColor(color)
+                visibility = View.VISIBLE
+            } else {
+                visibility = View.GONE
+            }
         }
     }
 
@@ -1111,6 +1238,8 @@ class EditorFragment : Fragment() {
             val insertion = if (caretIdx >= 0) rawInsertion.replace(caretMarker, "") else rawInsertion
             val finalCaret = if (caretIdx >= 0) replaceFrom + caretIdx else replaceFrom + insertion.length
 
+            pushUndo(currentFile.id, text)   // aceitar uma sugestão é um passo próprio de "desfazer"
+            lastEditAt = 0L
             isInternalTextChange = true
             try {
                 binding.editCode.text?.replace(replaceFrom, cursor, insertion)
@@ -1154,9 +1283,17 @@ class EditorFragment : Fragment() {
         binding.editCode.onScrolled = { scheduleHighlight(60L) }
 
         binding.editCode.addTextChangedListener(object : TextWatcher {
-            private var beforeText = ""
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-                if (!isInternalTextChange) beforeText = s?.toString() ?: ""
+                if (isInternalTextChange) return
+                // Nova "entrada" de histórico só após uma pausa (ou ao mudar de ficheiro):
+                // assim desfazer reverte um bloco de escrita, não uma tecla, e não se
+                // guarda uma cópia do ficheiro inteiro a cada tecla.
+                val now = SystemClock.uptimeMillis()
+                val fileId = files.getOrNull(activeFileIndex)?.id
+                startsNewUndoGroup = fileId != lastEditFileId ||
+                    now - lastEditAt > UNDO_GROUP_MS ||
+                    undoStack.isEmpty()
+                if (startsNewUndoGroup) undoBeforeText = s?.toString() ?: ""
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (isInternalTextChange) return
@@ -1181,15 +1318,23 @@ class EditorFragment : Fragment() {
                 if (isInternalTextChange) return
                 hasUnsavedChanges = true
                 val text = s?.toString() ?: ""
-                undoStack.add(Pair(activeFileIndex, beforeText))
-                redoStack.clear()
                 val currentFile = files.getOrNull(activeFileIndex) ?: return
+                if (startsNewUndoGroup) {
+                    pushUndo(currentFile.id, undoBeforeText)
+                    startsNewUndoGroup = false
+                } else if (redoStack.isNotEmpty()) {
+                    redoStack.clear()
+                    updateUndoRedoState()
+                }
+                lastEditAt = SystemClock.uptimeMillis()
+                lastEditFileId = currentFile.id
                 currentFile.content = text
                 scheduleHighlight()
                 scheduleAutoRun()
                 scheduleAutoSave()
             }
         })
+        applySuggestionMode() // o limiar acima é reposto a 1: reaplica a regra do modo actual
         loadActiveFileInEditor()
     }
 
@@ -1490,7 +1635,7 @@ class EditorFragment : Fragment() {
         val themes = EditorThemes.ALL
         val names = themes.map { it.name }.toTypedArray()
         val current = themes.indexOfFirst { it.id == editorTheme.id }.coerceAtLeast(0)
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Tema do editor")
             .setSingleChoiceItems(names, current) { dialog, which ->
                 editorTheme = themes[which]
@@ -1610,42 +1755,88 @@ class EditorFragment : Fragment() {
 
     // region — Undo / Redo
 
-    private fun performUndo() {
-        if (undoStack.isEmpty()) return
-        val (fileIdx, content) = undoStack.removeLast()
-        redoStack.add(Pair(fileIdx, files[fileIdx].content))
-        files[fileIdx].content = content
-        if (fileIdx == activeFileIndex) {
-            suppressAutocomplete = true
-            isInternalTextChange = true
-            binding.editCode.dismissDropDown()
-            binding.editCode.setText(content, false)
-            binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
-            isInternalTextChange = false
-            binding.editCode.post { suppressAutocomplete = false }
-        }
-        updateUndoRedoState()
-        scheduleAutoRun()
-        scheduleAutoSave()
+    private fun clearUndoHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        undoChars = 0L
+        lastEditAt = 0L
+        lastEditFileId = null
     }
 
-    private fun performRedo() {
-        if (redoStack.isEmpty()) return
-        val (fileIdx, content) = redoStack.removeLast()
-        undoStack.add(Pair(fileIdx, files[fileIdx].content))
-        files[fileIdx].content = content
-        if (fileIdx == activeFileIndex) {
-            suppressAutocomplete = true
-            isInternalTextChange = true
-            binding.editCode.dismissDropDown()
-            binding.editCode.setText(content, false)
-            binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
-            isInternalTextChange = false
-            binding.editCode.post { suppressAutocomplete = false }
+    /** Nova edição do utilizador: guarda o estado anterior e invalida o "refazer". */
+    private fun pushUndo(fileId: String, contentBefore: String) {
+        redoStack.clear()
+        addUndo(UndoEntry(fileId, contentBefore))
+        updateUndoRedoState()
+    }
+
+    private fun addUndo(entry: UndoEntry) {
+        undoStack.add(entry)
+        undoChars += entry.content.length
+        // Limites: nº de passos e memória total (ficheiros grandes não podem crescer sem fim).
+        while (undoStack.size > 1 && (undoStack.size > MAX_UNDO_ENTRIES || undoChars > MAX_UNDO_CHARS)) {
+            undoChars -= undoStack.removeAt(0).content.length
+        }
+    }
+
+    private fun performUndo() = stepHistory(undo = true)
+
+    private fun performRedo() = stepHistory(undo = false)
+
+    /**
+     * Desfaz/refaz um passo. As entradas são por ficheiro: se o passo pertence a outro
+     * ficheiro, esse ficheiro é aberto primeiro. Entradas de ficheiros que já não existem
+     * são descartadas.
+     */
+    private fun stepHistory(undo: Boolean) {
+        val from = if (undo) undoStack else redoStack
+        while (from.isNotEmpty()) {
+            val entry = from.removeAt(from.lastIndex)
+            if (undo) undoChars -= entry.content.length
+            val idx = files.indexOfFirst { it.id == entry.fileId }
+            if (idx < 0) continue
+
+            saveCurrentFile()
+            val file = files[idx]
+            val before = file.content
+
+            // O estado actual passa para a pilha oposta
+            if (undo) redoStack.add(UndoEntry(file.id, before)) else addUndo(UndoEntry(file.id, before))
+
+            file.content = entry.content
+            if (idx != activeFileIndex) {
+                openFile(file) // abre o separador e carrega o conteúdo já restaurado
+            } else {
+                val cursor = entry.content.length - commonSuffixLength(before, entry.content)
+                suppressAutocomplete = true
+                isInternalTextChange = true
+                try {
+                    binding.editCode.dismissDropDown()
+                    binding.editCode.setText(entry.content, false)
+                    binding.editCode.setSelection(cursor.coerceIn(0, binding.editCode.text?.length ?: 0))
+                } finally {
+                    isInternalTextChange = false
+                }
+                binding.editCode.post { suppressAutocomplete = false }
+                scheduleHighlight(0L)
+            }
+            hasUnsavedChanges = true
+            lastEditAt = 0L // a próxima digitação abre um novo grupo
+            scheduleAutoRun()
+            scheduleAutoSave()
+            break
         }
         updateUndoRedoState()
-        scheduleAutoRun()
-        scheduleAutoSave()
+    }
+
+    /** Tamanho do sufixo comum (sem sobrepor o prefixo comum): põe o cursor no fim da zona alterada. */
+    private fun commonSuffixLength(a: String, b: String): Int {
+        val max = minOf(a.length, b.length)
+        var prefix = 0
+        while (prefix < max && a[prefix] == b[prefix]) prefix++
+        var suffix = 0
+        while (suffix < max - prefix && a[a.length - 1 - suffix] == b[b.length - 1 - suffix]) suffix++
+        return suffix
     }
 
     private fun updateUndoRedoState() {
@@ -1737,6 +1928,7 @@ class EditorFragment : Fragment() {
         binding.btnViewEditor.isSelected = mode == "editor"
         binding.btnViewPreview.isSelected = mode == "preview"
         binding.btnViewSplit.isSelected = mode == "split"
+        viewMode = mode
 
         when (mode) {
             "editor" -> {
@@ -1756,6 +1948,62 @@ class EditorFragment : Fragment() {
         // O divisor só existe no modo Dividido; nos outros o painel visível ocupa tudo
         binding.splitDivider.visibility = if (mode == "split") View.VISIBLE else View.GONE
         if (mode == "split") applySplitRatio()
+
+        // A consola só aparece quando aberta pelo ícone da barra de estado
+        applyConsoleVisibility()
+
+        applySuggestionMode()
+    }
+
+    // endregion
+
+    // region — Sugestões e barra de símbolos conforme o modo/teclado
+
+    private fun isSplitSuggestionsEnabled(): Boolean {
+        val settings = requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+        return settings.getBoolean(SettingsFragment.KEY_SPLIT_SUGGESTIONS, true)
+    }
+
+    /**
+     * No modo Dividido o editor fica por baixo do preview. Para as sugestões não cobrirem o
+     * preview, o popup abre ancorado ao divisor (por cima do editor) com altura limitada ao
+     * editor. Nas Definições pode desligar-se por completo (limiar impossível = nunca abre).
+     */
+    private fun applySuggestionMode() {
+        val b = _binding ?: return
+        val split = viewMode == "split"
+        b.editCode.setDropDownAnchor(if (split) R.id.split_divider else View.NO_ID)
+        if (!split) b.editCode.dropDownHeight = ViewGroup.LayoutParams.WRAP_CONTENT
+        val enabled = !split || isSplitSuggestionsEnabled()
+        b.editCode.threshold = if (enabled) 1 else Int.MAX_VALUE
+        if (!enabled) {
+            try { b.editCode.dismissDropDown() } catch (_: Exception) {}
+        }
+    }
+
+    /** A barra de símbolos só aparece enquanto o teclado está aberto. */
+    private fun setupKeyboardAwareToolbar() {
+        val root = binding.root
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            val b = _binding ?: return@OnGlobalLayoutListener
+            val frame = Rect()
+            b.root.getWindowVisibleDisplayFrame(frame)
+            val screenHeight = b.root.rootView.height
+            val hidden = screenHeight - frame.bottom
+            val visible = hidden > screenHeight * 0.15f
+            if (visible != keyboardVisible) {
+                keyboardVisible = visible
+                updateSymbolBarVisibility()
+            }
+        }
+        keyboardLayoutListener = listener
+        root.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        updateSymbolBarVisibility()
+    }
+
+    private fun updateSymbolBarVisibility() {
+        val b = _binding ?: return
+        b.symbolBarContainer.visibility = if (keyboardVisible) View.VISIBLE else View.GONE
     }
 
     // endregion
@@ -1786,6 +2034,14 @@ class EditorFragment : Fragment() {
         val activeTint = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.primary))
         val divider = binding.splitDivider
         val handle = divider.getChildAt(1) // a "pílula" central
+
+        // Em modo Dividido o popup de sugestões não pode passar de metade do editor
+        binding.editCode.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            if (viewMode == "split") {
+                val max = ((bottom - top) * 0.5f).toInt().coerceAtLeast((120 * density).toInt())
+                (v as? android.widget.AutoCompleteTextView)?.dropDownHeight = max
+            }
+        }
 
         divider.setOnTouchListener { v, event ->
             val b = _binding ?: return@setOnTouchListener false
@@ -2012,8 +2268,7 @@ class EditorFragment : Fragment() {
 
     /** Depois de criar/renomear/mover/eliminar: o disco já não corresponde ao modelo. */
     private fun onStructureChanged() {
-        undoStack.clear()
-        redoStack.clear()
+        clearUndoHistory()
         updateUndoRedoState()
         hasUnsavedChanges = true
         refreshTabs()
@@ -2121,13 +2376,12 @@ class EditorFragment : Fragment() {
         val input = EditText(requireContext()).apply {
             hint = "pasta/nome.ext"
             setText(folderPrefix + "novo" + suffix)
-            setPadding(48, 32, 48, 32)
             setSelection(folderPrefix.length, folderPrefix.length + "novo".length)
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Novo ficheiro")
             .setMessage("Use / para criar pastas (ex.: css/main.css). O tipo vem da extensão.")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Criar") { _, _ ->
                 saveCurrentFile()
                 val result = ProjectOps.createFile(files, folders, assets, input.text.toString())
@@ -2150,12 +2404,11 @@ class EditorFragment : Fragment() {
         val input = EditText(requireContext()).apply {
             hint = "pasta/subpasta"
             setText(prefix + "nova-pasta")
-            setPadding(48, 32, 48, 32)
             setSelection(prefix.length, text.length)
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Nova pasta")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Criar") { _, _ ->
                 val result = ProjectOps.createFolder(files, folders, assets, input.text.toString())
                 val path = result.path
@@ -2177,13 +2430,12 @@ class EditorFragment : Fragment() {
         val input = EditText(requireContext()).apply {
             hint = "novo/caminho/nome"
             setText(node.path)
-            setPadding(48, 32, 48, 32)
             setSelection(node.path.length - node.name.length, node.path.length)
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle(if (node.isFolder) "Renomear / mover pasta" else "Renomear / mover ficheiro")
             .setMessage("Para mover, escreva o novo caminho (ex.: js/app.js).")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Aplicar") { _, _ ->
                 saveCurrentFile()
                 val oldPath = node.path
@@ -2225,7 +2477,7 @@ class EditorFragment : Fragment() {
         } else {
             "Eliminar «${node.path}»? Será removido do disco quando o projeto for guardado."
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Eliminar")
             .setMessage(message)
             .setPositiveButton("Eliminar") { _, _ ->
@@ -2312,7 +2564,7 @@ class EditorFragment : Fragment() {
                 Toast.makeText(requireContext(), "Este projeto não é um template", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            AlertDialog.Builder(requireContext())
+            AppDialog.builder(requireContext())
                 .setTitle("Resetar projeto")
                 .setMessage("Todas as alterações feitas neste template serão perdidas e o projeto voltará ao estado original. Deseja continuar?")
                 .setPositiveButton("Resetar") { _, _ ->
@@ -2340,7 +2592,7 @@ class EditorFragment : Fragment() {
             val suffix = if (template.remote) " (remoto)" else ""
             "${index + 1}. ${template.name}$suffix"
         }.toTypedArray()
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Escolha um template")
             .setItems(names) { _, which ->
                 loadTemplate(templates[which])
@@ -2404,12 +2656,11 @@ class EditorFragment : Fragment() {
         }
         val input = EditText(requireContext()).apply {
             hint = "Nome do projeto"
-            setPadding(48, 32, 48, 32)
         }
-        AlertDialog.Builder(requireContext())
+        AppDialog.builder(requireContext())
             .setTitle("Salvar projeto")
             .setMessage("Dê um nome ao projeto para criar a pasta:")
-            .setView(input)
+            .setView(AppDialog.wrapInput(input))
             .setPositiveButton("Salvar") { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) {
@@ -2438,6 +2689,12 @@ class EditorFragment : Fragment() {
 
     // endregion
 
+    override fun onResume() {
+        super.onResume()
+        // O utilizador pode ter mudado as Definições (ex.: sugestões no modo dividido)
+        if (_binding != null) applySuggestionMode()
+    }
+
     override fun onPause() {
         super.onPause()
         logDebug("onPause: persisting project state")
@@ -2456,6 +2713,14 @@ class EditorFragment : Fragment() {
         autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
         highlightRunnable?.let { binding.editCode.removeCallbacks(it) }
         binding.editCode.onScrolled = null
+        keyboardLayoutListener?.let { l ->
+            val vto = binding.root.viewTreeObserver
+            if (vto.isAlive) vto.removeOnGlobalLayoutListener(l)
+        }
+        keyboardLayoutListener = null
+        keyboardVisible = false
+        loadingDialog?.let { if (it.isShowing) it.dismiss() }
+        loadingDialog = null
         try {
             binding.webviewPreview.stopLoading()
             binding.webviewPreview.loadUrl("about:blank")

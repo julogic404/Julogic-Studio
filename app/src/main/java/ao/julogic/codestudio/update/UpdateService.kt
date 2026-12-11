@@ -1,16 +1,34 @@
 package ao.julogic.codestudio.update
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import ao.julogic.codestudio.BuildConfig
 import ao.julogic.codestudio.model.Template
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.URL
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.concurrent.Executors
+
+/**
+ * Falha ao verificar atualizações. Só existem DOIS tipos de propósito: a UI nunca
+ * mostra detalhes técnicos (host, URL, código HTTP, mensagem da exceção).
+ *
+ *  - [CONNECTION]: sem internet (ou ligação instável/timeout).
+ *  - [SERVER]: há internet, mas o servidor/URL/JSON está errado ou incompleto.
+ */
+enum class UpdateError { CONNECTION, SERVER }
 
 /**
  * Serviço central de verificação de atualizações remotas.
@@ -54,7 +72,7 @@ object UpdateService {
     /** result: (hasUpdate, info?, error?) */
     fun checkAppUpdate(
         context: Context,
-        callback: (hasUpdate: Boolean, info: AppUpdateInfo?, error: String?) -> Unit
+        callback: (hasUpdate: Boolean, info: AppUpdateInfo?, error: UpdateError?) -> Unit
     ) {
         val appCtx = context.applicationContext
         executor.execute {
@@ -66,7 +84,8 @@ object UpdateService {
                 val hasUpdate = info.versionCode > BuildConfig.VERSION_CODE
                 mainHandler.post { callback(hasUpdate, info, null) }
             } catch (e: Exception) {
-                mainHandler.post { callback(false, null, e.message ?: "erro desconhecido") }
+                val error = classify(appCtx, e)
+                mainHandler.post { callback(false, null, error) }
             }
         }
     }
@@ -96,6 +115,10 @@ object UpdateService {
     }
 
     private fun parseAppUpdate(json: JSONObject): AppUpdateInfo {
+        // Campos obrigatórios: sem eles o JSON está errado/incompleto (=> "Erro no servidor").
+        if (json.optInt("versionCode", 0) <= 0 || json.optString("versionName").isBlank()) {
+            throw InvalidResponseException("app-versao.json sem versionCode/versionName")
+        }
         // Aceita `force` (novo) ou `mandatory` (legado).
         val force = when {
             json.has("force") -> json.optBoolean("force", false)
@@ -126,35 +149,43 @@ object UpdateService {
 
     fun checkTemplatesUpdate(
         context: Context,
-        callback: (hasUpdate: Boolean, info: TemplatesUpdateInfo?, error: String?) -> Unit
+        callback: (hasUpdate: Boolean, info: TemplatesUpdateInfo?, error: UpdateError?) -> Unit
     ) {
+        val appCtx = context.applicationContext
         executor.execute {
             try {
                 val raw = fetch(base() + "templates.json")
                 val json = JSONObject(raw)
+                if (!json.has("version")) throw InvalidResponseException("templates.json sem version")
                 val version = json.optInt("version", 0)
+                // O array "templates" tem de existir e cada entrada tem de estar completa.
+                val arr = json.optJSONArray("templates")
+                    ?: throw InvalidResponseException("templates.json sem array templates")
                 val list = mutableListOf<Template>()
-                json.optJSONArray("templates")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val t = arr.optJSONObject(i) ?: continue
-                        list += Template.fromJson(t, remote = true)
+                for (i in 0 until arr.length()) {
+                    val t = arr.optJSONObject(i)
+                        ?: throw InvalidResponseException("template #$i inválido")
+                    if (t.optString("name").isBlank() || (t.optJSONArray("files")?.length() ?: 0) == 0) {
+                        throw InvalidResponseException("template #$i incompleto")
                     }
+                    list += Template.fromJson(t, remote = true)
                 }
                 val info = TemplatesUpdateInfo(
                     version = version,
                     updatedAt = json.optString("updatedAt").ifBlank { null },
                     templates = list
                 )
-                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val current = prefs.getInt(KEY_TEMPLATES_VERSION, 0)
                 val hasUpdate = info.version > current
                 if (hasUpdate) {
-                    RemoteTemplatesStore.save(context, raw)
+                    RemoteTemplatesStore.save(appCtx, raw)
                     prefs.edit().putInt(KEY_TEMPLATES_VERSION, info.version).apply()
                 }
                 mainHandler.post { callback(hasUpdate, info, null) }
             } catch (e: Exception) {
-                mainHandler.post { callback(false, null, e.message ?: "erro desconhecido") }
+                val error = classify(appCtx, e)
+                mainHandler.post { callback(false, null, error) }
             }
         }
     }
@@ -162,6 +193,43 @@ object UpdateService {
     // ---------------------------------------------------------------
     // helpers
     // ---------------------------------------------------------------
+
+    /** Resposta HTTP fora de 2xx (URL inexistente, 404, 5xx, ...). */
+    private class HttpStatusException(val code: Int) : IOException("HTTP $code")
+
+    /** JSON recebido mas inválido ou com campos obrigatórios em falta. */
+    private class InvalidResponseException(message: String) : Exception(message)
+
+    /**
+     * Converte qualquer falha num dos dois tipos mostrados ao utilizador.
+     * Com internet, falhar a resolver/abrir o host ou o JSON estar errado = problema do servidor.
+     */
+    private fun classify(context: Context, e: Exception): UpdateError = when {
+        e is HttpStatusException || e is InvalidResponseException || e is JSONException -> UpdateError.SERVER
+        e is MalformedURLException -> UpdateError.SERVER
+        e is IOException -> when {
+            !isOnline(context) -> UpdateError.CONNECTION
+            e is UnknownHostException || e is ConnectException || e is SSLException -> UpdateError.SERVER
+            else -> UpdateError.CONNECTION // timeout/ligação cortada com internet = rede instável
+        }
+        else -> UpdateError.SERVER
+    }
+
+    /** true se existe uma rede com acesso real à internet. */
+    fun isOnline(context: Context): Boolean = try {
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } else {
+            @Suppress("DEPRECATION")
+            cm.activeNetworkInfo?.isConnected == true
+        }
+    } catch (_: Exception) {
+        false
+    }
 
     private fun fetch(urlStr: String): String {
         val url = URL(urlStr)
@@ -172,7 +240,7 @@ object UpdateService {
         con.setRequestProperty("Accept", "application/json")
         try {
             if (con.responseCode !in 200..299) {
-                throw RuntimeException("HTTP ${con.responseCode}")
+                throw HttpStatusException(con.responseCode)
             }
             return con.inputStream.bufferedReader().use { it.readText() }
         } finally {

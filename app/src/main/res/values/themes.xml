@@ -8,6 +8,8 @@
         <item name="android:statusBarColor">@color/status_bar</item>
         <item name="android:navigationBarColor">@color/editor_header</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- Todos os diálogos (MaterialAlertDialogBuilder) usam o mesmo estilo -->
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.CodeStudio.MaterialAlertDialog</item>
     </style>
 
     <style name="Theme.CodeStudio.Fullscreen" parent="Theme.CodeStudio">
@@ -109,6 +111,56 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textColor">@color/text_muted</item>
     </style>
+
+    <!-- ===== Diálogos (estilo único da app) ===== -->
+    <style name="ShapeAppearance.CodeStudio.Dialog" parent="ShapeAppearance.MaterialComponents.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+
+    <style name="ThemeOverlay.CodeStudio.MaterialAlertDialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorSurface">@color/surface_raised</item>
+        <item name="colorOnSurface">@color/text_foreground</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="android:textColorPrimary">@color/text_foreground</item>
+        <item name="android:textColorSecondary">@color/text_muted</item>
+        <item name="android:textColorAlertDialogListItem">@color/text_foreground</item>
+        <item name="android:colorBackground">@color/surface_raised</item>
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.CodeStudio</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/MaterialAlertDialog.CodeStudio.Title.Text</item>
+        <item name="materialAlertDialogBodyTextStyle">@style/MaterialAlertDialog.CodeStudio.Body.Text</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.CodeStudio.DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.CodeStudio.DialogButton.Negative</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.CodeStudio.DialogButton.Negative</item>
+    </style>
+
+    <style name="MaterialAlertDialog.CodeStudio" parent="MaterialAlertDialog.MaterialComponents">
+        <item name="shapeAppearance">@style/ShapeAppearance.CodeStudio.Dialog</item>
+        <item name="shapeAppearanceOverlay">@null</item>
+    </style>
+
+    <style name="MaterialAlertDialog.CodeStudio.Title.Text" parent="MaterialAlertDialog.MaterialComponents.Title.Text">
+        <item name="android:textColor">@color/text_foreground</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="MaterialAlertDialog.CodeStudio.Body.Text" parent="MaterialAlertDialog.MaterialComponents.Body.Text">
+        <item name="android:textColor">@color/text_muted</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="Widget.CodeStudio.DialogButton.Positive" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/primary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="Widget.CodeStudio.DialogButton.Negative" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/text_muted</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
 </resources>
-
-
