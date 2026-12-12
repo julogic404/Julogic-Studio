@@ -63,6 +63,7 @@ import ao.julogic.codestudio.model.ProjectStorage
 import ao.julogic.codestudio.terminal.dados.GestorSessoes
 import ao.julogic.codestudio.terminal.ui.AnfitriaoTerminal
 import ao.julogic.codestudio.terminal.ui.FragmentTerminal
+import ao.julogic.codestudio.terminal.ui.TerminalSuporte
 import ao.julogic.codestudio.model.ProjectTree
 import ao.julogic.codestudio.model.TreeNode
 import ao.julogic.codestudio.model.syntax.EditorTheme
@@ -1015,6 +1016,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         binding.btnStatusConsole.setOnClickListener { setPanelShown(!panelShown) }
         binding.btnPanelClose.setOnClickListener { setPanelShown(false) }
         binding.panelTabConsole.setOnClickListener { selectPanelTab(PANEL_CONSOLE) }
+        binding.panelTabTerminal.visibility = if (TerminalSuporte.disponivel) View.VISIBLE else View.GONE
         binding.panelTabTerminal.setOnClickListener { selectPanelTab(PANEL_TERMINAL) }
         // A altura da consola acompanha o espaço de trabalho (divisor, teclado, rotação)
         binding.splitRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->

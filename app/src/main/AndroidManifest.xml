@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+      O terminal (Termux terminal-view) declara minSdk 24, mas a app continua a suportar o
+      Android 5/6. O terminal só é oferecido a partir do Android 7.0 (ver TerminalSuporte).
+    -->
+    <uses-sdk tools:overrideLibrary="com.termux.view,com.termux.terminal" />
+
     <!-- Rede -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
