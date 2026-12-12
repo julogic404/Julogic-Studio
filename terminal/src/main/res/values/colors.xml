@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Prefixo "terminal_" para nunca colidir com as cores da app -->
+    <color name="terminal_preto">#FF0A0E13</color>
+    <color name="terminal_barra">#FF0D1117</color>
+    <color name="terminal_borda">#FF30363D</color>
+    <color name="terminal_tecla">#FFC9D1D9</color>
+    <color name="terminal_texto_suave">#FF8B949E</color>
+    <color name="terminal_destaque">#FF4ADE80</color>
+    <color name="terminal_notificacao">#FF22C55E</color>
+</resources>

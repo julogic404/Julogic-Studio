@@ -11,6 +11,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // O terminal (Termux) só existe no JitPack: restrito a esses grupos por segurança.
+        maven("https://jitpack.io") {
+            content {
+                includeGroupByRegex("com\\.termux(\\..*)?")
+                includeGroupByRegex("com\\.github\\.termux(\\..*)?")
+            }
+        }
     }
 }
 
@@ -21,4 +28,5 @@ include(":core:model")
 include(":lang:emmet")
 include(":lang:highlighter")
 include(":lang:intellisense")
+include(":terminal")
 

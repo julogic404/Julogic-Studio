@@ -59,6 +59,10 @@ import ao.julogic.codestudio.model.ProjectFile
 import ao.julogic.codestudio.model.ProjectOps
 import ao.julogic.codestudio.model.ProjectPaths
 import ao.julogic.codestudio.model.ProjectSnapshot
+import ao.julogic.codestudio.model.ProjectStorage
+import ao.julogic.codestudio.terminal.dados.GestorSessoes
+import ao.julogic.codestudio.terminal.ui.AnfitriaoTerminal
+import ao.julogic.codestudio.terminal.ui.FragmentTerminal
 import ao.julogic.codestudio.model.ProjectTree
 import ao.julogic.codestudio.model.TreeNode
 import ao.julogic.codestudio.model.syntax.EditorTheme
@@ -88,7 +92,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class EditorFragment : Fragment() {
+class EditorFragment : Fragment(), AnfitriaoTerminal {
 
     private var _binding: FragmentEditorBinding? = null
     private val binding get() = _binding!!
@@ -129,7 +133,14 @@ class EditorFragment : Fragment() {
 
     // Modo de vista actual (editor | preview | split) e teclado
     private var viewMode = "split"
-    private var consoleShown = false   // a consola vive recolhida no ícone da barra de estado
+    // Painel inferior (separadores CONSOLA | TERMINAL): recolhido no ícone da barra de estado
+    private var panelShown = false
+    private var panelTab = PANEL_CONSOLE
+    // Estado do projeto quando o terminal abriu (base da fusão de alterações feitas no shell)
+    private var terminalProjectDir: File? = null
+    private var terminalBaseline: Map<String, String>? = null
+    private var terminalBaseFolders: Set<String> = emptySet()
+    private var terminalBaseAssets: Set<String> = emptySet()
     private var keyboardVisible = false
     private var keyboardLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     private var loadingDialog: AlertDialog? = null
@@ -186,6 +197,8 @@ class EditorFragment : Fragment() {
         private const val KEY_DISK_KNOWN = "disk_known_json"
         private const val KEY_PREVIEW_SPA = "preview_spa_fallback"
         private const val KEY_EDITOR_THEME = "editor_theme"
+        private const val PANEL_CONSOLE = 0
+        private const val PANEL_TERMINAL = 1
         private const val UNDO_GROUP_MS = 900L          // pausa que fecha um grupo de digitação
         private const val MAX_UNDO_ENTRIES = 200
         private const val MAX_UNDO_CHARS = 6_000_000L   // ~12 MB de texto no pior caso
@@ -214,6 +227,10 @@ class EditorFragment : Fragment() {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (panelShown) {          // 1.º recolhe o painel (consola/terminal)
+                        setPanelShown(false)
+                        return
+                    }
                     if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
                         AppDialog.builder(requireContext())
                             .setTitle("Alterações por guardar")
@@ -568,6 +585,7 @@ class EditorFragment : Fragment() {
      * está a trabalhar. Só a aplicação do resultado volta à thread principal.
      */
     private fun openProjectFromStorage(projectDir: File) {
+        syncFromTerminal(blocking = true)
         saveCurrentFile()
         val ctx = requireContext()
 
@@ -943,8 +961,9 @@ class EditorFragment : Fragment() {
                 updateConsoleCount()
 
                 // Expandir automaticamente ao surgir um erro (conforme definições)
-                if (type == "error" && isConsoleOpenOnErrorEnabled() && !consoleShown) {
-                    setConsoleShown(true)
+                if (type == "error" && isConsoleOpenOnErrorEnabled() && !panelShown) {
+                    panelTab = PANEL_CONSOLE
+                    setPanelShown(true)
                 }
                 if (displayedEntries.isNotEmpty()) {
                     bindingRef.recyclerConsole.scrollToPosition(displayedEntries.size - 1)
@@ -992,20 +1011,14 @@ class EditorFragment : Fragment() {
             layoutManager = LinearLayoutManager(context)
             adapter = consoleAdapter
         }
-        // Tocar no cabeçalho recolhe a consola de volta ao ícone da barra de estado
-        binding.btnConsoleToggle.setOnClickListener { setConsoleShown(false) }
-        binding.btnStatusConsole.setOnClickListener {
-            if (consoleShown) {
-                setConsoleShown(false)
-            } else {
-                // No modo só-editor não há preview onde mostrar a consola: passa a Dividido
-                if (viewMode == "editor") showView("split")
-                setConsoleShown(true)
-            }
-        }
-        // Em modo Dividido a consola ocupa só parte do preview (acompanha o divisor)
-        binding.previewContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (consoleShown) applyConsoleHeight()
+        // Ícone da barra de estado: abre/recolhe o painel (separadores CONSOLA | TERMINAL)
+        binding.btnStatusConsole.setOnClickListener { setPanelShown(!panelShown) }
+        binding.btnPanelClose.setOnClickListener { setPanelShown(false) }
+        binding.panelTabConsole.setOnClickListener { selectPanelTab(PANEL_CONSOLE) }
+        binding.panelTabTerminal.setOnClickListener { selectPanelTab(PANEL_TERMINAL) }
+        // A altura da consola acompanha o espaço de trabalho (divisor, teclado, rotação)
+        binding.splitRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (panelShown && panelTab == PANEL_CONSOLE) applyConsoleHeight()
         }
         binding.btnConsoleClear.setOnClickListener {
             consoleEntries.clear()
@@ -1052,38 +1065,236 @@ class EditorFragment : Fragment() {
         updateConsoleCount()
     }
 
-    private fun setConsoleShown(show: Boolean) {
-        consoleShown = show
-        applyConsoleVisibility()
-        updateConsoleCount() // actualiza a cor do ícone (activo/inactivo)
+    // ------------------------------------------------------------------ painel inferior
+
+    private fun setPanelShown(show: Boolean) {
+        val wasTerminal = panelShown && panelTab == PANEL_TERMINAL
+        panelShown = show
+        afterPanelChange(wasTerminal)
     }
 
-    /** A consola vê-se só se o utilizador a abriu E existe preview (modos Dividido/Preview). */
-    private fun applyConsoleVisibility() {
+    private fun selectPanelTab(tab: Int) {
+        val wasTerminal = panelShown && panelTab == PANEL_TERMINAL
+        panelTab = tab
+        afterPanelChange(wasTerminal)
+    }
+
+    private fun afterPanelChange(wasTerminal: Boolean) {
+        val nowTerminal = panelShown && panelTab == PANEL_TERMINAL
+        if (nowTerminal && !wasTerminal) openTerminalTab()
+        applyWorkspaceLayout()
+        if (wasTerminal && !nowTerminal) {
+            hideKeyboard()
+            syncFromTerminal(blocking = false)
+        }
+        updateConsoleCount() // cor do ícone (activo/inactivo)
+    }
+
+    /**
+     * Combina o que está visível: editor, preview, divisor e painel inferior.
+     * Com o TERMINAL aberto o painel ocupa todo o espaço de trabalho (precisa de espaço e teclado).
+     */
+    private fun applyWorkspaceLayout() {
         val b = _binding ?: return
-        val show = consoleShown && viewMode != "editor"
-        b.consoleContainer.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) {
-            b.consoleBody.visibility = View.VISIBLE
-            b.consoleFiltersScroll.visibility = View.VISIBLE
-            b.iconConsoleArrow.setImageResource(R.drawable.ic_chevron_down)
+        val terminalFull = panelShown && panelTab == PANEL_TERMINAL
+        val consoleOpen = panelShown && panelTab == PANEL_CONSOLE
+
+        b.editorContainer.visibility = if (!terminalFull && viewMode != "preview") View.VISIBLE else View.GONE
+        b.previewContainer.visibility = if (!terminalFull && viewMode != "editor") View.VISIBLE else View.GONE
+        b.splitDivider.visibility = if (!terminalFull && viewMode == "split") View.VISIBLE else View.GONE
+        if (viewMode == "split") applySplitRatio()
+
+        b.bottomPanel.visibility = if (panelShown) View.VISIBLE else View.GONE
+        val lp = b.bottomPanel.layoutParams as LinearLayout.LayoutParams
+        lp.height = if (terminalFull) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+        lp.weight = if (terminalFull) 1f else 0f
+        b.bottomPanel.layoutParams = lp
+
+        b.panelTabConsole.isSelected = panelTab == PANEL_CONSOLE
+        b.panelTabTerminal.isSelected = panelTab == PANEL_TERMINAL
+        b.consoleActions.visibility = if (panelTab == PANEL_CONSOLE) View.VISIBLE else View.GONE
+        b.consoleFiltersScroll.visibility = if (consoleOpen) View.VISIBLE else View.GONE
+        b.consoleBody.visibility = if (consoleOpen) View.VISIBLE else View.GONE
+        b.terminalHost.visibility = if (terminalFull) View.VISIBLE else View.GONE
+        if (consoleOpen) {
             applyConsoleHeight()
             if (displayedEntries.isNotEmpty()) b.recyclerConsole.scrollToPosition(displayedEntries.size - 1)
         }
+        applySuggestionMode()
     }
 
     private fun applyConsoleHeight() {
         val b = _binding ?: return
         val density = resources.displayMetrics.density
         val full = (200 * density).toInt()
-        val target = if (viewMode == "split") {
-            (b.previewContainer.height * 0.4f).toInt().coerceIn((96 * density).toInt(), full)
-        } else full
+        // Nunca mais de ~35% do espaço de trabalho (o editor/preview têm de continuar utilizáveis)
+        val target = (b.splitRoot.height * 0.35f).toInt().coerceIn((96 * density).toInt(), full)
         val lp = b.consoleBody.layoutParams
         if (lp.height != target) {
             lp.height = target
             b.consoleBody.layoutParams = lp
         }
+    }
+
+    private fun hideKeyboard() {
+        val b = _binding ?: return
+        val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(b.root.windowToken, 0)
+    }
+
+    // ------------------------------------------------------------------ terminal (módulo :terminal)
+
+    private fun projectsRootOrNull(): File? = try {
+        ProjectManager.getProjectsRoot().takeIf { it.isDirectory && it.canWrite() }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Prepara o separador TERMINAL: grava o projeto em disco (para o shell ver os ficheiros
+     * actuais), guarda a "base" para fundir depois as alterações feitas no shell e garante
+     * o fragmento do terminal (a mesma chave reabre o mesmo shell).
+     */
+    private fun openTerminalTab() {
+        // Alterações de uma sessão anterior ainda por fundir não podem ser sobrepostas
+        syncFromTerminal(blocking = true)
+        saveCurrentFile()
+
+        val name = currentProjectName
+        val dir: File? = if (name != null) {
+            try { persistToDisk(name) } catch (e: Exception) {
+                logError("openTerminalTab.persist", e)
+                null
+            }
+        } else null
+
+        val projetos = projectsRootOrNull()
+        val key: String
+        val home: File
+        if (name != null && dir != null) {
+            key = "projeto:" + ProjectManager.slugify(name)
+            home = dir
+            terminalProjectDir = dir
+            terminalBaseline = files.associate { it.name to it.content }
+            terminalBaseFolders = folders.toSet()
+            terminalBaseAssets = assets.toSet()
+        } else {
+            // Projeto ainda sem pasta (ou sem permissão de armazenamento): terminal geral
+            key = "global"
+            home = projetos ?: requireContext().filesDir
+            terminalProjectDir = null
+            terminalBaseline = null
+        }
+
+        val tag = "terminal:$key"
+        val fm = childFragmentManager
+        var existing = fm.findFragmentByTag(tag)
+        // Sessão terminada (ex.: "Sair" na notificação): descarta a vista antiga para abrir um shell novo
+        if (existing != null && GestorSessoes.obter(key) == null) {
+            fm.beginTransaction().remove(existing).commitNowAllowingStateLoss()
+            existing = null
+        }
+        if (existing == null) {
+            fm.beginTransaction()
+                .replace(R.id.terminal_host, FragmentTerminal.criar(key, home, comBanner = key == "global", projetos = projetos), tag)
+                .commitNowAllowingStateLoss()
+        }
+    }
+
+    /**
+     * Traz para o editor o que o shell fez na pasta do projeto, sem nunca perder trabalho:
+     * fusão a 3 vias (base = estado quando o terminal abriu).
+     *  - ficheiro alterado/apagado no disco e NÃO tocado no editor → segue o disco;
+     *  - ficheiro novo no disco → entra no projeto;
+     *  - ficheiro alterado nos dois lados → fica a versão do editor.
+     */
+    private fun syncFromTerminal(blocking: Boolean) {
+        val dir = terminalProjectDir ?: return
+        val baseline = terminalBaseline ?: return
+        val baseFolders = terminalBaseFolders
+        val baseAssets = terminalBaseAssets
+        val name = currentProjectName
+        terminalProjectDir = null
+        terminalBaseline = null
+
+        if (blocking) {
+            val snap = try { ProjectStorage.scan(dir) } catch (_: Throwable) { null } ?: return
+            mergeFromDisk(snap, baseline, baseFolders, baseAssets)
+            return
+        }
+        Thread({
+            val snap = try { ProjectStorage.scan(dir) } catch (_: Throwable) { null }
+            if (snap != null) {
+                activity?.runOnUiThread {
+                    if (isAdded && _binding != null && currentProjectName == name) {
+                        mergeFromDisk(snap, baseline, baseFolders, baseAssets)
+                    }
+                }
+            }
+        }, "terminal-sync").start()
+    }
+
+    private fun mergeFromDisk(
+        snap: ProjectSnapshot,
+        baseline: Map<String, String>,
+        baseFolders: Set<String>,
+        baseAssets: Set<String>
+    ) {
+        var changed = false
+        val disk = snap.files.associateBy { it.name }
+
+        val toRemove = ArrayList<ProjectFile>()
+        for (f in files) {
+            val base = baseline[f.name] ?: continue          // criado no editor depois: não tocar
+            val d = disk[f.name]
+            when {
+                d == null -> if (f.content == base) toRemove += f
+                d.content != base && f.content == base -> { f.content = d.content; changed = true }
+            }
+        }
+        // Nunca deixa o projeto sem ficheiros
+        if (toRemove.isNotEmpty() && toRemove.size < files.size) {
+            files.removeAll(toRemove.toSet())
+            changed = true
+        }
+        val have = files.map { it.name }.toHashSet()
+        for (d in snap.files) {
+            if (d.name !in have && d.name !in baseline) { files.add(d.copy()); changed = true }
+        }
+        val newFolders = snap.folders.filter { it !in folders && it !in baseFolders }
+        val newAssets = snap.assets.filter { it !in assets && it !in baseAssets }
+        if (newFolders.isNotEmpty()) { folders.addAll(newFolders); changed = true }
+        if (newAssets.isNotEmpty()) { assets.addAll(newAssets); changed = true }
+        if (!changed) return
+
+        knownOnDisk = knownOnDisk + snap.knownOnDisk
+        val activeId = files.getOrNull(activeFileIndex)?.id
+        openFileIds.retainAll(files.map { it.id }.toSet())
+        activeFileIndex = files.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
+            ?: files.indexOfFirst { it.id in openFileIds }.coerceAtLeast(0)
+        clearUndoHistory()
+        updateUndoRedoState()
+        refreshTabs()
+        loadActiveFileInEditor()
+        saveProjectToPrefs()
+        scheduleAutoRun()
+        Toast.makeText(requireContext(), "Projeto atualizado com as alterações do terminal", Toast.LENGTH_SHORT).show()
+    }
+
+    // AnfitriaoTerminal ----------------------------------------------------------
+
+    /** O shell terminou (`exit`): remove o fragmento e volta ao separador CONSOLA. */
+    override fun terminalTerminou() {
+        if (!isAdded || _binding == null) return
+        childFragmentManager.findFragmentById(R.id.terminal_host)?.let {
+            childFragmentManager.beginTransaction().remove(it).commitAllowingStateLoss()
+        }
+        if (panelShown && panelTab == PANEL_TERMINAL) selectPanelTab(PANEL_CONSOLE) else syncFromTerminal(blocking = false)
+    }
+
+    /** Comandos do shell para a app (ex.: `executar` abre a pré-visualização). */
+    override fun terminalComando(comando: String) {
+        if (comando == "executar" && _binding != null) binding.btnRun.performClick()
     }
 
     private fun updateFilterChipStyles() {
@@ -1138,7 +1349,7 @@ class EditorFragment : Fragment() {
         val colorRes = when {
             errors > 0 -> R.color.console_error
             warns > 0 -> R.color.console_warn
-            consoleShown -> R.color.primary
+            panelShown -> R.color.primary
             else -> R.color.text_muted
         }
         val color = ContextCompat.getColor(ctx, colorRes)
@@ -1930,29 +2141,8 @@ class EditorFragment : Fragment() {
         binding.btnViewSplit.isSelected = mode == "split"
         viewMode = mode
 
-        when (mode) {
-            "editor" -> {
-                binding.editorContainer.visibility = View.VISIBLE
-                binding.previewContainer.visibility = View.GONE
-            }
-            "preview" -> {
-                binding.editorContainer.visibility = View.GONE
-                binding.previewContainer.visibility = View.VISIBLE
-            }
-            "split" -> {
-                binding.editorContainer.visibility = View.VISIBLE
-                binding.previewContainer.visibility = View.VISIBLE
-            }
-        }
-
-        // O divisor só existe no modo Dividido; nos outros o painel visível ocupa tudo
-        binding.splitDivider.visibility = if (mode == "split") View.VISIBLE else View.GONE
-        if (mode == "split") applySplitRatio()
-
-        // A consola só aparece quando aberta pelo ícone da barra de estado
-        applyConsoleVisibility()
-
-        applySuggestionMode()
+        // Editor, preview, divisor e painel inferior numa só regra
+        applyWorkspaceLayout()
     }
 
     // endregion
@@ -2054,7 +2244,8 @@ class EditorFragment : Fragment() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val root = b.splitRoot
-                    val available = (root.height - v.height).toFloat()
+                    val panelPx = if (b.bottomPanel.visibility == View.VISIBLE) b.bottomPanel.height else 0
+                    val available = (root.height - v.height - panelPx).toFloat()
                     if (available > 0f) {
                         val rootTop = IntArray(2).also { root.getLocationOnScreen(it) }[1]
                         // Altura que a pré-visualização passa a ter (dedo = centro do divisor)
@@ -2197,6 +2388,7 @@ class EditorFragment : Fragment() {
 
     /** Grava o projeto em disco sem nunca apagar o que a app não conhecia. */
     private fun persistToDisk(name: String): File {
+        syncFromTerminal(blocking = true) // alterações do shell por fundir não podem ser sobrepostas
         val known: Set<String> = if (name == currentProjectName) knownOnDisk else emptySet<String>()
         val outcome = ProjectManager.saveProject(name, files.toList(), folders.toSet(), assets.toSet(), known)
         knownOnDisk = outcome.knownOnDisk

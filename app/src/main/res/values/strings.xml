@@ -8,6 +8,8 @@
     <string name="home_subtitle">Seu ambiente de criação de projetos HTML, CSS e JS</string>
     <string name="home_card_start_title">Começar</string>
     <string name="home_card_start_desc">Abrir um projeto existente ou criar um novo</string>
+    <string name="home_card_terminal_title">Terminal</string>
+    <string name="home_card_terminal_desc">Shell real para trabalhar com ficheiros e pastas</string>
     <string name="home_card_settings_title">Definições</string>
     <string name="home_card_settings_desc">Personalize o editor e as preferências</string>
     <string name="home_card_update_title">Verificar atualização</string>

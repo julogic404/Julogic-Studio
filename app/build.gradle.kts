@@ -111,4 +111,5 @@ dependencies {
     implementation(project(":lang:emmet"))
     implementation(project(":lang:highlighter"))
     implementation(project(":lang:intellisense"))
+    implementation(project(":terminal"))
 }
