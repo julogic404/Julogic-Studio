@@ -1,6 +1,6 @@
 # julogic404 — configuração do shell (gerada automaticamente; não edite)
 
-# Banner: versão larga (uma linha) se o terminal tiver colunas que cheguem, senão a empilhada.
+# Banner "JuLogic404": numa só linha; se o terminal for estreito demais, só o nome.
 _jl_cols=${COLUMNS:-0}
 case "$_jl_cols" in ''|*[!0-9]*) _jl_cols=0 ;; esac
 if [ "$_jl_cols" -le 0 ]; then
@@ -8,7 +8,7 @@ if [ "$_jl_cols" -le 0 ]; then
     _jl_cols=${2:-0}
     case "$_jl_cols" in ''|*[!0-9]*) _jl_cols=0 ;; esac
 fi
-if [ "$_jl_cols" -ge 62 ]; then _jl_b="$JL_BANNER_LARGO"; else _jl_b="$JL_BANNER_ESTREITO"; fi
+if [ "$_jl_cols" -ge "${JL_BANNER_COLUNAS:-38}" ]; then _jl_b="$JL_BANNER"; else _jl_b="$JL_BANNER_CURTO"; fi
 [ -n "$_jl_b" ] && [ -f "$_jl_b" ] && cat "$_jl_b"
 unset _jl_cols _jl_b
 

@@ -5,115 +5,69 @@ object TextosTerminal {
 
     const val NOME = "julogic404"
 
-    /** Altura (linhas) de cada letra do banner. */
-    private const val ALTURA = 6
-
-    /** Letras do banner em estilo figlet (cada glifo tem [ALTURA] linhas da mesma largura). */
+    /**
+     * Letras do banner em "pixels" (# = aceso). Cada glifo tem 8 linhas de pixels; duas linhas de
+     * pixels formam uma linha de texto com meios-blocos (▀ ▄ █), por isso o banner tem 4 linhas
+     * e só 37 colunas: cabe numa só linha mesmo num telemóvel em vertical.
+     * Maiúsculas/dígitos ocupam as linhas 0-5; minúsculas 2-5; "g" desce às linhas 6-7.
+     */
     private val GLIFOS: Map<Char, List<String>> = mapOf(
-        'j' to listOf(
-            "   _ ",
-            "  (_)",
-            "  | |",
-            "  | |",
-            " _/ |",
-            "|__/ ",
-        ),
-        'u' to listOf(
-            "       ",
-            " _   _ ",
-            "| | | |",
-            "| |_| |",
-            " \\__,_|",
-            "       ",
-        ),
-        'l' to listOf(
-            " _ ",
-            "| |",
-            "| |",
-            "| |",
-            "|_|",
-            "   ",
-        ),
-        'o' to listOf(
-            "       ",
-            "  ___  ",
-            " / _ \\ ",
-            "| (_) |",
-            " \\___/ ",
-            "       ",
-        ),
-        'g' to listOf(
-            "       ",
-            "  __ _ ",
-            " / _` |",
-            "| (_| |",
-            " \\__, |",
-            " |___/ ",
-        ),
-        'i' to listOf(
-            " _ ",
-            "(_)",
-            "| |",
-            "| |",
-            "|_|",
-            "   ",
-        ),
-        'c' to listOf(
-            "      ",
-            "  ___ ",
-            " / __|",
-            "| (__ ",
-            " \\___|",
-            "      ",
-        ),
-        '4' to listOf(
-            " _  _   ",
-            "| || |  ",
-            "| || |_ ",
-            "|__   _|",
-            "   |_|  ",
-            "        ",
-        ),
-        '0' to listOf(
-            "  ___  ",
-            " / _ \\ ",
-            "| | | |",
-            "| |_| |",
-            " \\___/ ",
-            "       ",
-        ),
+        'J' to listOf("..#", "..#", "..#", "..#", "#.#", "###", "...", "..."),
+        'u' to listOf("...", "...", "#.#", "#.#", "#.#", "###", "...", "..."),
+        'L' to listOf("#..", "#..", "#..", "#..", "#..", "###", "...", "..."),
+        'o' to listOf("...", "...", "###", "#.#", "#.#", "###", "...", "..."),
+        'g' to listOf("...", "...", "###", "#.#", "#.#", "###", "..#", "##."),
+        'i' to listOf("#", ".", "#", "#", "#", "#", ".", "."),
+        'c' to listOf("...", "...", "###", "#..", "#..", "###", "...", "..."),
+        '4' to listOf("#.#", "#.#", "###", "..#", "..#", "..#", "...", "..."),
+        '0' to listOf("###", "#.#", "#.#", "#.#", "#.#", "###", "...", "..."),
     )
 
+    private const val NOME_BANNER = "JuLogic404"
+    private const val ALTURA_PIXELS = 8
+
     private const val VERDE = "\u001B[1;32m"
-    private const val CIANO = "\u001B[1;36m"
     private const val FIM = "\u001B[0m"
 
-    /** Junta as letras de [texto] lado a lado, devolvendo [ALTURA] linhas. */
-    private fun compor(texto: String): List<String> {
-        val glifos = texto.map { GLIFOS.getValue(it) }
-        return (0 until ALTURA).map { linha -> glifos.joinToString("") { it[linha] } }
-    }
+    /** Colunas que o banner ocupa (largura dos glifos + 1 coluna entre letras). */
+    val COLUNAS_BANNER: Int = NOME_BANNER.sumOf { GLIFOS.getValue(it)[0].length } + NOME_BANNER.length - 1
 
-    /** Largura mínima (colunas) para usar o banner numa só linha (~61 colunas). */
-    const val LARGURA_BANNER_LARGO = 62
+    /** Terminais com menos colunas que isto usam [bannerCurto] (o banner quebraria linha). */
+    val LARGURA_MINIMA_BANNER: Int = COLUNAS_BANNER + 1
 
-    /** "julogic404" numa só linha (ecrãs largos: tablet, paisagem). */
-    val bannerLargo: String
+    /** "JuLogic404" em letras grandes, 4 linhas, numa só cor (verde). */
+    val banner: String
         get() {
-            val a = compor("julogic")
-            val b = compor("404")
-            return a.indices.joinToString("\n") { i ->
-                VERDE + a[i] + FIM + CIANO + b[i] + FIM
-            }.trimEnd()
+            // Matriz de pixels: uma lista de colunas, cada coluna com ALTURA_PIXELS valores
+            val colunas = ArrayList<BooleanArray>()
+            NOME_BANNER.forEachIndexed { n, letra ->
+                val glifo = GLIFOS.getValue(letra)
+                for (x in glifo[0].indices) {
+                    colunas += BooleanArray(ALTURA_PIXELS) { y -> glifo[y][x] == '#' }
+                }
+                if (n < NOME_BANNER.length - 1) colunas += BooleanArray(ALTURA_PIXELS)
+            }
+            val linhas = (0 until ALTURA_PIXELS / 2).map { k ->
+                buildString {
+                    for (c in colunas) {
+                        val cima = c[2 * k]
+                        val baixo = c[2 * k + 1]
+                        append(
+                            when {
+                                cima && baixo -> '█'
+                                cima -> '▀'
+                                baixo -> '▄'
+                                else -> ' '
+                            }
+                        )
+                    }
+                }.trimEnd()
+            }
+            return linhas.joinToString("\n") { VERDE + it + FIM }
         }
 
-    /** "julogic" por cima de "404" (telemóveis em vertical, ~38 colunas). */
-    val bannerEstreito: String
-        get() {
-            val a = compor("julogic").joinToString("\n") { VERDE + it + FIM }
-            val b = compor("404").joinToString("\n") { CIANO + it + FIM }
-            return "$a\n$b"
-        }
+    /** Versão de uma linha de texto, para terminais estreitos demais para o [banner]. */
+    val bannerCurto: String get() = VERDE + NOME_BANNER + FIM
 
     val BOAS_VINDAS = """
 Bem-vindo ao Terminal $NOME!
@@ -126,9 +80,9 @@ Começar:
  - Lista de comandos:  help
 """.trimStart('\n')
 
-    /** Banner (largo ou estreito) seguido das boas-vindas, com códigos ANSI; impresso pelo shell. */
-    fun bannerAnsi(largo: Boolean): String =
-        (if (largo) bannerLargo else bannerEstreito) + "\n\n" + BOAS_VINDAS
+    /** Banner (grande ou, se `curto`, só o nome) seguido das boas-vindas, com códigos ANSI. */
+    fun bannerAnsi(curto: Boolean): String =
+        (if (curto) bannerCurto else banner) + "\n\n" + BOAS_VINDAS
 
     val AJUDA = """
 Comandos do $NOME:

@@ -52,6 +52,7 @@ import ao.julogic.codestudio.adapter.TagSuggestionAdapter
 import ao.julogic.codestudio.databinding.FragmentEditorBinding
 import ao.julogic.codestudio.model.ConsoleEntry
 import ao.julogic.codestudio.model.FileType
+import ao.julogic.codestudio.model.folding.FoldMode
 import ao.julogic.codestudio.model.PreviewFile
 import ao.julogic.codestudio.model.PreviewOrigin
 import ao.julogic.codestudio.model.PreviewRouter
@@ -1906,6 +1907,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         logDebug("loadActiveFileInEditor: file=${currentFile.name}, type=${currentFile.type}, length=${currentFile.content.length}")
         updateHeader()
         highlighter.setLanguageFor(currentFile.name)
+        binding.editCode.foldMode = FoldMode.forPath(currentFile.name) // code folding conforme a extensão
         suppressAutocomplete = true
         isInternalTextChange = true
         try {

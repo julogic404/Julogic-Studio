@@ -27,14 +27,14 @@ object AmbienteTerminal {
         File(etc, "julogic.rc").writeText(rc)
         File(etc, "ajuda.txt").writeText(TextosTerminal.AJUDA)
 
-        val largo = File(etc, "banner_largo.txt")
-        val estreito = File(etc, "banner_estreito.txt")
+        val grande = File(etc, "banner.txt")
+        val curto = File(etc, "banner_curto.txt")
         if (comBanner) {
-            largo.writeText(TextosTerminal.bannerAnsi(largo = true))
-            estreito.writeText(TextosTerminal.bannerAnsi(largo = false))
+            grande.writeText(TextosTerminal.bannerAnsi(curto = false))
+            curto.writeText(TextosTerminal.bannerAnsi(curto = true))
         } else {
-            largo.delete()
-            estreito.delete()
+            grande.delete()
+            curto.delete()
         }
 
         val sistema = System.getenv()
@@ -53,8 +53,9 @@ object AmbienteTerminal {
         env["JL_AJUDA"] = File(etc, "ajuda.txt").absolutePath
         if (projetos != null) env["JL_PROJETOS"] = projetos.absolutePath
         if (comBanner) {
-            env["JL_BANNER_LARGO"] = largo.absolutePath
-            env["JL_BANNER_ESTREITO"] = estreito.absolutePath
+            env["JL_BANNER"] = grande.absolutePath
+            env["JL_BANNER_CURTO"] = curto.absolutePath
+            env["JL_BANNER_COLUNAS"] = TextosTerminal.LARGURA_MINIMA_BANNER.toString()
         }
         return env
     }
