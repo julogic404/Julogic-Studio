@@ -49,14 +49,14 @@ jobs:
 
           echo "Extraindo mind.zip..."
 
-          unzip -o jcs.zip -d .
+          unzip -o mind.zip -d .
 
           # Preparar alterações
           git add -A
 
           # Criar commit apenas se existirem alterações
           if ! git diff --cached --quiet; then
-              git commit -m "Synchronize project with jcs.zip"
+              git commit -m "Synchronize project with mind.zip"
           else
               echo "Nenhuma alteração encontrada."
           fi

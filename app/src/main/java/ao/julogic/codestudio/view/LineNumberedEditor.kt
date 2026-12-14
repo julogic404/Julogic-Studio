@@ -13,6 +13,7 @@ import android.text.InputType
 import android.text.Spanned
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatAutoCompleteTextView
 import ao.julogic.codestudio.model.folding.FoldFinder
@@ -187,13 +188,26 @@ class LineNumberedEditor @JvmOverloads constructor(
 
     override fun onScrollChanged(horiz: Int, vert: Int, oldHoriz: Int, oldVert: Int) {
         super.onScrollChanged(horiz, vert, oldHoriz, oldVert)
-        if (foldReady) showThumb()
+        if (foldReady) {
+            if (holdScroll && !thumbDragging && !applyingHold && vert != holdScrollY) {
+                // Algo (ex.: "mostrar o cursor") moveu o texto depois de largar o polegar: repõe
+                applyingHold = true
+                try {
+                    val max = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+                    scrollTo(scrollX, holdScrollY.coerceIn(0, max))
+                } finally {
+                    applyingHold = false
+                }
+            }
+            showThumb()
+        }
         onScrolled?.invoke()
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         // O cursor nunca fica numa linha escondida: entrar numa zona recolhida expande-a
+        if (foldReady && holdScroll && SystemClock.uptimeMillis() - holdSince > 500L) holdScroll = false
         if (foldReady && activeFolds.isNotEmpty() && !foldBusy) unfoldAround(selStart, selEnd)
         // Pode ser chamado durante a construção da View, antes de o callback existir.
         val callback = onCursorChanged ?: return
@@ -208,7 +222,10 @@ class LineNumberedEditor @JvmOverloads constructor(
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
         textVersion++
-        if (foldReady) onFoldTextChanged(start, lengthBefore, lengthAfter)
+        if (foldReady) {
+            holdScroll = false // ao escrever, o editor volta a seguir o cursor
+            onFoldTextChanged(start, lengthBefore, lengthAfter)
+        }
         if (initialized) safeUpdateGutterWidth()
     }
 
@@ -610,6 +627,14 @@ class LineNumberedEditor @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
     }
 
+    // Posição "agarrada" depois de arrastar o polegar. O TextView tem o hábito de voltar a mostrar
+    // o cursor (bringPointIntoView) em quase qualquer relayout; sem isto, ao largar o polegar o
+    // texto saltava de volta para onde estava o cursor.
+    private var holdScroll = false
+    private var holdScrollY = 0
+    private var holdSince = 0L
+    private var applyingHold = false
+
     private var thumbAlpha = 0f
     private var thumbDragging = false
     private var thumbGrabOffset = 0f
@@ -704,9 +729,16 @@ class LineNumberedEditor @JvmOverloads constructor(
     private var foldDownX = 0f
     private var foldDownY = 0f
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (foldReady) holdScroll = false // a área visível mudou (teclado, painel...): volta o comportamento normal
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 1) arrastar o polegar da barra de scroll
         if (handleScrub(event)) return true
+        // Qualquer outro toque novo devolve o controlo do scroll ao TextView
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) holdScroll = false
 
         // 2) tocar no chevron do gutter ou na pastilha "···" recolhe/expande
         when (event.actionMasked) {
@@ -746,6 +778,9 @@ class LineNumberedEditor @JvmOverloads constructor(
                 val onThumb = event.y >= top - dp(16f) && event.y <= top + thumbH + dp(16f)
                 if (!inZone || !onThumb) return false
                 thumbDragging = true
+                holdScroll = true
+                holdScrollY = scrollY
+                holdSince = SystemClock.uptimeMillis()
                 thumbGrabOffset = (event.y - top).coerceIn(0f, thumbH)
                 thumbFade?.cancel()
                 thumbAlpha = 1f
@@ -764,12 +799,15 @@ class LineNumberedEditor @JvmOverloads constructor(
                 val newTop = (event.y - thumbGrabOffset).coerceIn(trackTop, trackTop + track - thumbH)
                 val fraction = if (track - thumbH <= 0f) 0f else (newTop - trackTop) / (track - thumbH)
                 scrollTo(scrollX, (fraction * (range - extent)).toInt())
+                holdScrollY = scrollY
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!thumbDragging) return false
                 thumbDragging = false
+                holdScrollY = scrollY          // a posição onde parou é a que fica
+                holdSince = SystemClock.uptimeMillis()
                 parent?.requestDisallowInterceptTouchEvent(false)
                 postDelayed(thumbHideRunnable, 900L)
                 invalidate()
