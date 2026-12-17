@@ -53,6 +53,7 @@ import ao.julogic.codestudio.databinding.FragmentEditorBinding
 import ao.julogic.codestudio.model.ConsoleEntry
 import ao.julogic.codestudio.model.FileType
 import ao.julogic.codestudio.model.folding.FoldMode
+import ao.julogic.codestudio.model.ModuleProject
 import ao.julogic.codestudio.model.PreviewFile
 import ao.julogic.codestudio.model.PreviewOrigin
 import ao.julogic.codestudio.model.PreviewRouter
@@ -825,11 +826,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun publishPreviewSession(): PreviewSession {
         val key = currentProjectName
         val dir = key?.let { ProjectManager.projectDir(it) }?.takeIf { it.isDirectory }
+        val previewFiles = files.map { PreviewFile(it.name, it.content) }
         val session = PreviewSession(
             domain = PreviewOrigin.domainFor(key),
-            router = PreviewRouter(files.map { PreviewFile(it.name, it.content) }),
+            router = PreviewRouter(previewFiles),
             projectDir = dir,
-            spaFallback = isSpaFallbackEnabled()
+            spaFallback = isSpaFallbackEnabled(),
+            // TypeScript/Vite: transforma os scripts ao serem pedidos (null em projetos HTML/CSS/JS simples)
+            module = ModuleProject.detect(previewFiles, assets)
         )
         PreviewHost.session = session
         return session
@@ -1801,13 +1805,15 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val from = visible?.first ?: 0
         val to = visible?.second ?: minOf(editable.length, 6000)
         isInternalTextChange = true
-        b.editCode.beginBatchEdit()
+        // SEM beginBatchEdit/endBatchEdit: ao terminar, o TextView faz updateAfterEdit() -> registerForPreDraw()
+        // -> bringPointIntoView(cursor), e o scroll saltava de volta para o cursor logo após o utilizador
+        // navegar (era este o "volta para onde estava o marcador"). Mudar só spans de cor fora de um
+        // batch apenas invalida o desenho.
         try {
             highlighter.highlight(editable, from, to)
         } catch (t: Throwable) {
             logError("applySyntaxHighlighting", t)
         } finally {
-            b.editCode.endBatchEdit()
             isInternalTextChange = false
         }
         // O layout ainda pode não existir (acabou de carregar o ficheiro): tenta uma vez mais

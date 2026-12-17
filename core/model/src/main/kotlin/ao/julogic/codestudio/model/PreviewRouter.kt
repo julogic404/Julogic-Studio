@@ -65,10 +65,17 @@ class PreviewRouter(val files: List<PreviewFile>) {
         if (!ProjectPaths.baseName(target).contains('.')) {
             find("$target.html")?.let { return Route.Text(it) }
         }
+        // Pasta public/ (convenção do Vite): "/logo.png" serve "public/logo.png"
+        if (!target.startsWith(PUBLIC_DIR, ignoreCase = true)) {
+            find(PUBLIC_DIR + target)?.let { return Route.Text(it) }
+        }
         return Route.Disk(target)
     }
 
     companion object {
+        /** Pasta de ficheiros estáticos servidos na raiz (como no Vite). */
+        const val PUBLIC_DIR = "public/"
+
         /**
          * Um pedido sem ficheiro correspondente deve cair no index.html (apps de página única com
          * history API) quando é uma navegação (Accept inclui text/html) e o último segmento não

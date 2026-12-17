@@ -5,6 +5,9 @@ object MimeTypes {
         "html" to "text/html", "htm" to "text/html",
         "css" to "text/css",
         "js" to "text/javascript", "mjs" to "text/javascript",
+        // TypeScript/JSX: o preview serve o resultado já transformado, por isso é JavaScript para o browser
+        "ts" to "text/javascript", "tsx" to "text/javascript", "mts" to "text/javascript",
+        "cts" to "text/javascript", "jsx" to "text/javascript",
         "json" to "application/json", "map" to "application/json",
         "webmanifest" to "application/manifest+json",
         "xml" to "application/xml", "svg" to "image/svg+xml",

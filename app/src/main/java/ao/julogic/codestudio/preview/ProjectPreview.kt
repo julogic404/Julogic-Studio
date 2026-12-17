@@ -12,12 +12,15 @@ import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
 import ao.julogic.codestudio.model.ByteRange
 import ao.julogic.codestudio.model.MimeTypes
+import ao.julogic.codestudio.model.ModuleProject
 import ao.julogic.codestudio.model.PreviewFile
 import ao.julogic.codestudio.model.PreviewHtml
 import ao.julogic.codestudio.model.PreviewRouter
 import ao.julogic.codestudio.model.PreviewScripts
 import ao.julogic.codestudio.model.ProjectPaths
 import ao.julogic.codestudio.model.ProjectStorage
+import ao.julogic.codestudio.model.VirtualModules
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -32,12 +35,14 @@ import java.io.RandomAccessFile
  *  - [router]      ficheiros de texto em memória (reflectem edições ainda não guardadas)
  *  - [projectDir]  pasta em disco, para imagens, fontes e outros ficheiros que não são texto
  *  - [spaFallback] navegações sem ficheiro correspondente caem no index.html (apps de página única)
+ *  - [module]      != null quando o projeto usa TypeScript/Vite: os scripts são transformados ao serem pedidos
  */
 class PreviewSession(
     val domain: String,
     val router: PreviewRouter,
     val projectDir: File?,
-    val spaFallback: Boolean = true
+    val spaFallback: Boolean = true,
+    val module: ModuleProject? = null
 ) {
     val baseUrl: String get() = "https://$domain/"
 
@@ -69,9 +74,14 @@ class ProjectPathHandler(
     override fun handle(path: String): WebResourceResponse? {
         val session = sessionProvider() ?: return notFound(path)
         return try {
+            VirtualModules.parse(path)?.let { return serveVirtualModule(session, it) }
             when (val route = session.router.route(path)) {
                 is PreviewRouter.Route.Text -> serveText(session, route.file, emptyList())
-                is PreviewRouter.Route.Disk -> serveDisk(session, route.path) ?: fallbackOrNotFound(session, path)
+                is PreviewRouter.Route.Disk ->
+                    // public/ (Vite): "/assets/a.png" também procura "public/assets/a.png" em disco
+                    serveDisk(session, route.path)
+                        ?: serveDisk(session, PreviewRouter.PUBLIC_DIR + route.path)
+                        ?: fallbackOrNotFound(session, path)
                 PreviewRouter.Route.NotFound -> fallbackOrNotFound(session, path)
             }
         } catch (e: Exception) {
@@ -93,14 +103,44 @@ class ProjectPathHandler(
         return notFound(path)
     }
 
+    /** CSS/JSON/ficheiros importados a partir de JavaScript (ver VirtualModules). */
+    private fun serveVirtualModule(session: PreviewSession, ref: VirtualModules.Ref): WebResourceResponse {
+        val content = if (ref.kind == "url") {
+            null
+        } else {
+            val file = (session.router.route(ref.path) as? PreviewRouter.Route.Text)?.file
+                ?: return notFound(ref.path)
+            file.content
+        }
+        val js = VirtualModules.build(ref, content)
+        return response(200, "OK", "text/javascript", ByteArrayInputStream(js.toByteArray(Charsets.UTF_8)))
+    }
+
     private fun serveText(session: PreviewSession, file: PreviewFile, infoNotes: List<String>): WebResourceResponse {
         val mime = MimeTypes.forPath(file.path)
+        val module = session.module
         val body = if (mime == "text/html") {
-            PreviewHtml.prepare(file.content, file.path, session.router.files, PreviewScripts.CONSOLE, infoNotes).html
+            // A inclusão automática de CSS/JS não referenciados é do modo clássico: num projeto Vite
+            // ficheiros soltos na raiz (vite.config.js, postcss.config.js...) não são scripts da página.
+            val legacyAutoInclude = if (module != null) emptyList() else session.router.files
+            PreviewHtml.prepare(file.content, file.path, legacyAutoInclude, PreviewScripts.CONSOLE, infoNotes).html
+        } else if (module != null && ModuleProject.needsTransform(file.path, file.content.length)) {
+            transformed(module, file)
         } else {
             file.content
         }
         return response(200, "OK", mime, ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)))
+    }
+
+    /**
+     * Script TypeScript/JSX (ou JS de um projeto Vite) já em JavaScript. Em caso de erro devolve um
+     * módulo que lança o erro, para a mensagem (ficheiro:linha:coluna) aparecer na consola do Studio.
+     */
+    private fun transformed(module: ModuleProject, file: PreviewFile): String {
+        val result = TsEngine.transform(module, file.path, file.content)
+        if (result.ok) return result.code ?: ""
+        val message = result.error ?: "erro desconhecido"
+        return "throw new SyntaxError(" + JSONObject.quote(message) + ");\n"
     }
 
     private fun serveDisk(session: PreviewSession, path: String): WebResourceResponse? {
@@ -203,6 +243,10 @@ class PreviewWebViewClient(
     private val context: Context,
     private val sessionProvider: () -> PreviewSession?
 ) : WebViewClient() {
+
+    init {
+        TsEngine.attach(context)
+    }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val session = sessionProvider() ?: return null

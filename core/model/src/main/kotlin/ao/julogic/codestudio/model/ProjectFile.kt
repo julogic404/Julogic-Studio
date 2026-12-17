@@ -45,7 +45,7 @@ enum class FileType(val extension: String, val mimeLabel: String) {
 object FileKinds {
     private val textExtensions = setOf(
         "html", "htm", "css", "js", "mjs", "json", "txt", "md", "markdown", "php", "xml", "svg",
-        "ts", "tsx", "jsx", "scss", "sass", "less", "yml", "yaml", "csv", "ini", "toml", "sql",
+        "ts", "tsx", "mts", "cts", "jsx", "scss", "sass", "less", "yml", "yaml", "csv", "ini", "toml", "sql",
         "py", "vue", "webmanifest", "gitignore", "htaccess", "editorconfig"
     )
 
