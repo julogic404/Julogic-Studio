@@ -27,4 +27,5 @@
     <color name="on_primary">#FF052E16</color>
     <color name="text_dim">#FF6E7681</color>
     <color name="statusbar_bg">#FF0A0E13</color>
+    <color name="welcome_bg">#FF070D14</color>
 </resources>

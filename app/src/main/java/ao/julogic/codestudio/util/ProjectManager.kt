@@ -48,8 +48,8 @@ object ProjectManager {
     }
 
     /** Lê o projeto (ficheiros, pastas e assets). Null se a pasta não existe ou não tem texto editável. */
-    fun loadSnapshot(projectDir: File): ProjectSnapshot? {
-        val snapshot = ProjectStorage.scan(projectDir) ?: return null
+    fun loadSnapshot(projectDir: File, lazy: Boolean = false): ProjectSnapshot? {
+        val snapshot = ProjectStorage.scan(projectDir, lazy) ?: return null
         return if (snapshot.files.isNotEmpty()) snapshot else null
     }
 

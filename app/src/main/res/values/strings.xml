@@ -88,4 +88,8 @@
     <!-- Actions -->
     <string name="action_back">Voltar</string>
     <string name="action_menu">Menu</string>
+    <string name="welcome_title">JuLogic <font fgcolor="#FF4ADE80">Studio</font></string>
+    <string name="welcome_tagline">Desenvolva. Compile. Inove.</string>
+    <string name="welcome_open_title">Abra um ficheiro para começar</string>
+    <string name="welcome_open_subtitle">Ou crie um novo projeto</string>
 </resources>

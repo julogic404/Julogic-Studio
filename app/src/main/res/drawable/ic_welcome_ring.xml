@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp" android:height="180dp"
+    android:viewportWidth="180" android:viewportHeight="180">
+    <!-- anel exterior ténue -->
+    <path android:strokeColor="#1A2DD4BF" android:strokeWidth="1"
+        android:pathData="M90,4a86,86 0,1 1,-0.1 0z" />
+    <!-- arcos -->
+    <path android:strokeColor="#9914B8A6" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M31,137A76,76 0,0 1,66 18" />
+    <path android:strokeColor="#9914B8A6" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M128,24A76,76 0,0 1,149 137" />
+    <!-- brilho na base -->
+    <path android:strokeColor="#332DD4BF" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M30,170L150,170" />
+    <path android:strokeColor="#FF2DD4BF" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M48,170L132,170" />
+</vector>

@@ -37,7 +37,8 @@ object ProjectStorage {
     const val MAX_TEXT_BYTES = 2L * 1024 * 1024
     const val MAX_ENTRIES = 5000
 
-    fun scan(root: File): ProjectSnapshot? {
+    /** [lazy] = true não lê o conteúdo: cada ficheiro é lido quando for preciso. */
+    fun scan(root: File, lazy: Boolean = false): ProjectSnapshot? {
         if (!root.isDirectory) return null
 
         val files = ArrayList<ProjectFile>()
@@ -69,18 +70,13 @@ object ProjectStorage {
                     walk(child, "$path/", depth + 1)
                 } else if (child.isFile) {
                     count++
-                    val text = readEditableText(child)
-                    if (text != null) {
-                        files.add(
-                            ProjectFile(
-                                name = path,
-                                type = FileType.fromExtension(ProjectPaths.extension(path)),
-                                content = text
-                            )
-                        )
-                    } else {
-                        assets.add(path)
+                    val type = FileType.fromExtension(ProjectPaths.extension(path))
+                    val file = when {
+                        !FileKinds.isTextName(child.name) || child.length() > MAX_TEXT_BYTES -> null
+                        lazy -> ProjectFile.lazy(path, type, child)
+                        else -> readText(child)?.let { ProjectFile(name = path, type = type, content = it) }
                     }
+                    if (file != null) files.add(file) else assets.add(path)
                 }
             }
         }
@@ -126,28 +122,50 @@ object ProjectStorage {
             if (ProjectPaths.normalize(d) != d) throw IOException("Pasta inválida: $d")
         }
 
-        // 2) Escrever ficheiros
+        // 2) Ler o que for preciso ANTES de escrever (um rename pode sobrepor a origem de outro)
+        val targets = files.map { resolveSafe(rootCanonical, it.name) }
+        val untouched = BooleanArray(files.size)    // nunca lidos e já no sítio: nada a fazer
+        val rawCopies = HashMap<Int, ByteArray>()   // não são texto: movem-se byte a byte
+        for ((i, f) in files.withIndex()) {
+            val source = f.source ?: continue
+            if (f.isLoaded) continue
+            if (source.canonicalPath == targets[i].canonicalPath) {
+                untouched[i] = true
+                continue
+            }
+            f.content
+            if (f.loadFailed) {
+                if (!source.isFile) throw IOException("Ficheiro em falta no disco: ${f.name}")
+                rawCopies[i] = source.readBytes()
+            }
+        }
+
+        // 3) Escrever ficheiros
         // Caminhos (em minúsculas) que nunca podem ser apagados nesta gravação. Comparar sem
         // distinguir maiúsculas é conservador: em armazenamento case-insensitive, apagar "A.js"
         // depois de escrever "a.js" apagaria o ficheiro novo.
         val protectedPaths = HashSet<String>()
         var written = 0
-        for (f in files) {
-            val target = resolveSafe(rootCanonical, f.name)
-            target.parentFile?.mkdirs()
-            if (writeIfChanged(target, f.content)) written++
+        for ((i, f) in files.withIndex()) {
+            val target = targets[i]
+            if (!untouched[i]) {
+                target.parentFile?.mkdirs()
+                val raw = rawCopies[i]
+                if (writeIfChanged(target, raw ?: f.content.toByteArray(Charsets.UTF_8))) written++
+                if (raw == null) f.bindTo(target)
+            }
             protectedPaths.add(target.canonicalPath.lowercase())
         }
         for (a in assets) {
             safeTarget(rootCanonical, a)?.let { protectedPaths.add(it.canonicalPath.lowercase()) }
         }
 
-        // 3) Pastas explícitas
+        // 4) Pastas explícitas
         for (d in folders) {
             resolveSafe(rootCanonical, d).mkdirs()
         }
 
-        // 4) Remoções: apenas o que a app conhecia e já não está no modelo
+        // 5) Remoções: apenas o que a app conhecia e já não está no modelo
         val current = entriesOf(files, folders, assets)
         val removedLeaves = previouslyKnown.filter { !it.endsWith("/") && it !in current }
         val removedFolders = previouslyKnown
@@ -213,8 +231,7 @@ object ProjectStorage {
 
     // ───────────── internos ─────────────
 
-    private fun readEditableText(file: File): String? {
-        if (!FileKinds.isTextName(file.name)) return null
+    internal fun readText(file: File): String? {
         if (file.length() > MAX_TEXT_BYTES) return null
         return try {
             val decoder = Charsets.UTF_8.newDecoder()
@@ -265,14 +282,14 @@ object ProjectStorage {
     }
 
     /** Devolve true se escreveu (false se o conteúdo em disco já era igual). */
-    private fun writeIfChanged(target: File, content: String): Boolean {
-        val bytes = content.toByteArray(Charsets.UTF_8)
+    private fun writeIfChanged(target: File, bytes: ByteArray): Boolean {
         if (target.isFile && target.length() == bytes.size.toLong() && target.readBytes().contentEquals(bytes)) {
             return false
         }
         if (target.isDirectory) throw IOException("«${target.name}» é uma pasta")
         val tmp = File(target.parentFile, "." + target.name + ".jls-tmp")
         tmp.writeBytes(bytes)
+        TextCache.remove(target)
         if (!tmp.renameTo(target)) {
             // Alguns sistemas de ficheiros não substituem no rename
             if (target.exists() && !target.delete()) {

@@ -58,6 +58,7 @@ import ao.julogic.codestudio.model.PreviewFile
 import ao.julogic.codestudio.model.PreviewOrigin
 import ao.julogic.codestudio.model.PreviewRouter
 import ao.julogic.codestudio.model.ProjectFile
+import ao.julogic.codestudio.model.TextCache
 import ao.julogic.codestudio.model.ProjectOps
 import ao.julogic.codestudio.model.ProjectPaths
 import ao.julogic.codestudio.model.ProjectSnapshot
@@ -101,7 +102,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private val binding get() = _binding!!
 
     private var files = mutableListOf<ProjectFile>()
-    private var activeFileIndex = 0
+    private var activeFileIndex = -1                     // -1 = ecrã inicial, nenhum ficheiro aberto
+    private var previewStale = true                      // a pré-visualização ainda é de outro projeto
+    @Volatile private var preloadGeneration = 0          // muda quando o projeto muda: pára a leitura antiga
+    private var loadingFileId: String? = null            // ficheiro grande ainda a entrar no editor
+    private var chunkRunnable: Runnable? = null
 
     // Modelo de pastas: `files` guarda o caminho relativo em ProjectFile.name.
     private val folders = linkedSetOf<String>()          // pastas explícitas (inclui vazias)
@@ -191,7 +196,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         private const val TAG = "EditorFragment"
         private const val PREFS_NAME = "codestudio_project"
         private const val KEY_FILES = "files_json"
-        private const val KEY_ACTIVE_INDEX = "active_index"
         private const val KEY_PROJECT_NAME = "project_name"
         private const val KEY_TEMPLATE_ID = "template_id"
         private const val KEY_TEMPLATE_SNAPSHOT = "template_snapshot"
@@ -205,6 +209,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         private const val SUGGESTIONS_DELAY_MS = 120L
         private const val CONTEXT_CHARS = 8_000
         private const val LARGE_FILE_CHARS = 60_000
+        private const val FIRST_CHUNK_CHARS = 30_000     // o que aparece de imediato
+        private const val CHUNK_CHARS = 20_000           // o resto, um bloco por fotograma
+        private const val STATE_ACTIVE_FILE = "active_file"
         private val saveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
         private const val UNDO_GROUP_MS = 900L          // pausa que fecha um grupo de digitação
         private const val MAX_UNDO_ENTRIES = 200
@@ -257,22 +264,22 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             }
         )
 
-        runLoggedStep("restore_or_create_project") {
+        runLoggedStep("restore_project") {
             val savedFiles = loadProjectFromPrefs()
             if (savedFiles != null) {
-                setupProject(savedFiles.first)
-                activeFileIndex = savedFiles.second.coerceIn(0, (files.size - 1).coerceAtLeast(0))
+                setupProject(savedFiles)
                 folders.addAll(readStringSet(KEY_FOLDERS).filter { ProjectPaths.normalize(it) == it })
                 assets.addAll(readStringSet(KEY_ASSETS).filter { ProjectPaths.normalize(it) == it })
                 knownOnDisk = readStringSet(KEY_DISK_KNOWN)
-                files.getOrNull(activeFileIndex)?.let { expandAncestors(it.name) }
                 currentProjectName = prefs.getString(KEY_PROJECT_NAME, null)
                 currentTemplateId = prefs.getString(KEY_TEMPLATE_ID, null)
                 currentTemplateSnapshot = loadTemplateSnapshotFromPrefs()
-                logDebug("Restored project: files=${files.size}, activeFileIndex=$activeFileIndex, name=$currentProjectName, template=$currentTemplateId")
-            } else {
-                setupProject(Templates.getDefaultFiles())
-                logDebug("Loaded default project: files=${files.size}")
+                // Só volta a abrir um ficheiro se o sistema recriou este ecrã
+                val open = savedInstanceState?.getString(STATE_ACTIVE_FILE)
+                activeFileIndex = files.indexOfFirst { it.name == open }
+                files.getOrNull(activeFileIndex)?.let { expandAncestors(it.name) }
+                preloadProject()
+                logDebug("Restored project: files=${files.size}, name=$currentProjectName, template=$currentTemplateId")
             }
         }
 
@@ -293,7 +300,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             binding.btnPreviewRefresh.setOnClickListener { refreshPreview() }
             binding.btnPreviewMore.setOnClickListener { showPreviewMenu(it) }
         }
-        runLoggedStep("refresh_preview_initial") { refreshPreview() }
+        runLoggedStep("welcome") {
+            binding.welcomeOpenCard.setOnClickListener {
+                updateHeader()
+                binding.drawerLayout.openDrawer(binding.navDrawer)
+            }
+            applyWorkspaceLayout()
+            if (files.getOrNull(activeFileIndex) != null) refreshPreview()
+        }
         logDebug("onViewCreated: completed")
     }
 
@@ -305,7 +319,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             val obj = JSONObject()
             obj.put("name", f.name)
             obj.put("type", f.type.name)
-            obj.put("content", f.content)
+            // Ficheiro igual ao do disco: guarda só o caminho (o arranque não o tem de ler)
+            val source = f.source
+            if (source != null) obj.put("source", source.path) else obj.put("content", f.content)
             arr.put(obj)
         }
         return arr.toString()
@@ -317,13 +333,15 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             val list = mutableListOf<ProjectFile>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
-                list.add(
-                    ProjectFile(
-                        name = obj.getString("name"),
-                        type = FileType.valueOf(obj.getString("type")),
-                        content = obj.getString("content")
-                    )
-                )
+                val name = obj.getString("name")
+                val type = FileType.valueOf(obj.getString("type"))
+                val path = obj.optString("source")
+                if (path.isEmpty()) {
+                    list.add(ProjectFile(name = name, type = type, content = obj.getString("content")))
+                } else {
+                    val source = File(path)
+                    if (source.isFile) list.add(ProjectFile.lazy(name, type, source))
+                }
             }
             list
         } catch (e: Exception) {
@@ -340,7 +358,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun saveProjectToPrefs(wait: Boolean = false) {
         val store = prefs
         val filesCopy = files.map { it.copy() }
-        val index = activeFileIndex
         val foldersCopy = folders.toSet()
         val assetsCopy = assets.toSet()
         val diskCopy = knownOnDisk.toSet()
@@ -351,7 +368,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             try {
                 store.edit()
                     .putString(KEY_FILES, filesToJsonString(filesCopy))
-                    .putInt(KEY_ACTIVE_INDEX, index)
                     .putString(KEY_FOLDERS, stringSetToJson(foldersCopy))
                     .putString(KEY_ASSETS, stringSetToJson(assetsCopy))
                     .putString(KEY_DISK_KNOWN, stringSetToJson(diskCopy))
@@ -366,13 +382,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         if (wait) task.get()
     }
 
-    private fun loadProjectFromPrefs(): Pair<List<ProjectFile>, Int>? {
+    private fun loadProjectFromPrefs(): List<ProjectFile>? {
         val json = prefs.getString(KEY_FILES, null) ?: return null
         val list = jsonStringToFiles(json) ?: return null
-        if (list.isEmpty()) return null
-        val idx = prefs.getInt(KEY_ACTIVE_INDEX, 0)
-        logDebug("loadProjectFromPrefs: restored ${list.size} files, savedIndex=$idx")
-        return Pair(list, idx)
+        if (list.isEmpty() && prefs.getString(KEY_PROJECT_NAME, null) == null) return null
+        return list
     }
 
     private fun loadTemplateSnapshotFromPrefs(): List<ProjectFile>? {
@@ -449,9 +463,48 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         knownOnDisk = known
         openFileIds.clear()
         expandedFolders.clear()
-        activeFileIndex = 0
+        cancelChunkedLoad()
+        preloadGeneration++
+        activeFileIndex = -1
+        previewStale = true
         clearUndoHistory()
-        files.firstOrNull()?.let { expandAncestors(it.name) }
+        // Sem ficheiro aberto: expande só até à página inicial, para estar à vista no explorador
+        ProjectPaths.pickEntryHtml(files)?.let { expandAncestors(it.name) }
+        _binding?.webviewPreview?.loadUrl("about:blank")
+    }
+
+    /**
+     * Lê em segundo plano o que ainda não foi lido (página inicial primeiro), para os
+     * ficheiros abrirem de imediato, e guarda um pacote em cache para o próximo arranque.
+     */
+    private fun preloadProject() {
+        val generation = preloadGeneration
+        val name = currentProjectName ?: return
+        val pending = files.filter { it.source != null && !it.isLoaded }
+        if (pending.isEmpty()) return
+        val main = ProjectPaths.pickEntryHtml(files)
+        val pack = File(requireContext().cacheDir, "projects/" + ProjectManager.slugify(name) + ".pack")
+        val all = files.mapNotNull { it.source }
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            try {
+                TextCache.loadPack(pack)
+                for (file in pending.sortedByDescending { it === main }) {
+                    if (generation != preloadGeneration) return@Thread
+                    file.content
+                }
+                TextCache.savePack(pack, all)
+            } catch (t: Throwable) {
+                logError("preloadProject", t)
+            }
+        }, "preload-project").start()
+    }
+
+    /** Antes de mover ou apagar a pasta do projeto aberto: traz tudo para a memória. */
+    private fun detachFromDisk() {
+        saveCurrentFile()
+        preloadGeneration++
+        files.forEach { it.detach() }
     }
 
     private fun loadTemplate(template: Template) {
@@ -460,7 +513,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         setupProject(template.files.map { it.copy() }, newAssets = assets.toSet(), known = knownOnDisk)
         refreshTabs()
         loadActiveFileInEditor()
-        refreshPreview()
         saveProjectToPrefs()
         updateResetButtonVisibility()
         binding.drawerLayout.closeDrawers()
@@ -494,15 +546,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         currentProjectName = null
         currentTemplateId = null
         currentTemplateSnapshot = null
-        val emptyHtml = ProjectFile(
-            name = "index.html",
-            type = FileType.HTML,
-            content = "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>Novo Projeto</title>\n</head>\n<body>\n  \n</body>\n</html>"
-        )
-        setupProject(listOf(emptyHtml))
+        setupProject(emptyList())
         refreshTabs()
         loadActiveFileInEditor()
-        refreshPreview()
         updateResetButtonVisibility()
     }
 
@@ -554,7 +600,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                     setupProject(listOf(emptyHtml))
                     refreshTabs()
                     loadActiveFileInEditor()
-                    refreshPreview()
                     saveProjectToPrefs()
                     updateResetButtonVisibility()
 
@@ -642,7 +687,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             var snapshot: ProjectSnapshot? = null
             var failed = false
             try {
-                snapshot = ProjectManager.loadSnapshot(projectDir)
+                snapshot = ProjectManager.loadSnapshot(projectDir, lazy = true)
             } catch (t: Throwable) {
                 failed = true
                 logError("openProjectFromStorage.load", t)
@@ -670,8 +715,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             setupProject(snapshot.files, snapshot.folders, snapshot.assets, snapshot.knownOnDisk)
             refreshTabs()
             loadActiveFileInEditor()
-            refreshPreview()
             saveProjectToPrefs()
+            preloadProject()
             updateResetButtonVisibility()
             Toast.makeText(requireContext(), "Projeto '${projectDir.name}' aberto", Toast.LENGTH_SHORT).show()
             if (snapshot.truncated) {
@@ -695,6 +740,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             .setPositiveButton("Renomear") { _, _ ->
                 val newName = input.text.toString().trim()
                 if (newName.isNotEmpty()) {
+                    if (currentProjectName == projectDir.name) detachFromDisk()
                     val result = ProjectManager.renameProject(projectDir, newName)
                     if (result != null) {
                         if (currentProjectName == projectDir.name) {
@@ -738,6 +784,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             .setTitle("Apagar projeto")
             .setMessage("Tem certeza que deseja apagar '${projectDir.name}'? Esta ação não pode ser desfeita.")
             .setPositiveButton("Apagar") { _, _ ->
+                if (currentProjectName == projectDir.name) detachFromDisk()
                 if (ProjectManager.deleteProject(projectDir)) {
                     if (currentProjectName == projectDir.name) {
                         currentProjectName = null
@@ -852,7 +899,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun publishPreviewSession(): PreviewSession {
         val key = currentProjectName
         val dir = key?.let { ProjectManager.projectDir(it) }?.takeIf { it.isDirectory }
-        val previewFiles = files.map { PreviewFile(it.name, it.content) }
+        val previewFiles = files.map { it to it.content }
+            .filterNot { (file, _) -> file.loadFailed }
+            .map { (file, text) -> PreviewFile(file.name, text) }
         val session = PreviewSession(
             domain = PreviewOrigin.domainFor(key),
             router = PreviewRouter(previewFiles),
@@ -880,6 +929,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
         updateConsoleCount()
 
+        previewStale = false
         val session = publishPreviewSession()
         val target = previewTargetPath()
         val webView = binding.webviewPreview
@@ -1132,9 +1182,16 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val terminalFull = panelShown && panelTab == PANEL_TERMINAL
         val consoleOpen = panelShown && panelTab == PANEL_CONSOLE
 
-        b.editorContainer.visibility = if (!terminalFull && viewMode != "preview") View.VISIBLE else View.GONE
-        b.previewContainer.visibility = if (!terminalFull && viewMode != "editor") View.VISIBLE else View.GONE
-        b.splitDivider.visibility = if (!terminalFull && viewMode == "split") View.VISIBLE else View.GONE
+        val noFile = files.getOrNull(activeFileIndex) == null
+        val showWorkspace = !terminalFull && !noFile
+        b.welcomeView.visibility = if (noFile && !terminalFull) View.VISIBLE else View.GONE
+        b.fileBar.visibility = if (noFile) View.GONE else View.VISIBLE
+        b.fileBarDivider.visibility = if (noFile) View.GONE else View.VISIBLE
+        b.statusFileInfo.visibility = if (noFile) View.INVISIBLE else View.VISIBLE
+        b.tvStatusLang.visibility = if (noFile) View.GONE else View.VISIBLE
+        b.editorContainer.visibility = if (showWorkspace && viewMode != "preview") View.VISIBLE else View.GONE
+        b.previewContainer.visibility = if (showWorkspace && viewMode != "editor") View.VISIBLE else View.GONE
+        b.splitDivider.visibility = if (showWorkspace && viewMode == "split") View.VISIBLE else View.GONE
         if (viewMode == "split") applySplitRatio()
 
         b.bottomPanel.visibility = if (panelShown) View.VISIBLE else View.GONE
@@ -1195,7 +1252,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
 
         val name = currentProjectName
         val dir: File? = if (name != null) {
-            try { persistToDisk(name) } catch (e: Exception) {
+            try { persistToDisk(name).also { saveProjectToPrefs() } } catch (e: Exception) {
                 logError("openTerminalTab.persist", e)
                 null
             }
@@ -1303,8 +1360,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         knownOnDisk = knownOnDisk + snap.knownOnDisk
         val activeId = files.getOrNull(activeFileIndex)?.id
         openFileIds.retainAll(files.map { it.id }.toSet())
-        activeFileIndex = files.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
-            ?: files.indexOfFirst { it.id in openFileIds }.coerceAtLeast(0)
+        activeFileIndex = if (activeId == null) -1 else files.indexOfFirst { it.id == activeId }
+            .takeIf { it >= 0 } ?: files.indexOfFirst { it.id in openFileIds }.coerceAtLeast(0)
         clearUndoHistory()
         updateUndoRedoState()
         refreshTabs()
@@ -1462,6 +1519,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         // When user selects a suggestion: replace the "typed" portion with the
         // suggestion's `insertion` template (▮ marks final caret position).
         binding.editCode.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            if (loadingFileId != null) return@OnItemClickListener
             val selected = suggestionAdapter.getItem(position) ?: return@OnItemClickListener
             val currentFile = files.getOrNull(activeFileIndex) ?: return@OnItemClickListener
             val text = binding.editCode.text?.toString() ?: return@OnItemClickListener
@@ -1502,7 +1560,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
 
         // Tab key → try to expand Emmet abbreviation in HTML files.
         binding.editCode.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_TAB) {
+            if (loadingFileId == null && event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_TAB) {
                 val file = files.getOrNull(activeFileIndex)
                 val editable = binding.editCode.text
                 val syntaxCtx = if (editable != null) highlighter.contextAt(editable, binding.editCode.selectionStart) else null
@@ -1528,7 +1586,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
 
         binding.editCode.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-                if (isInternalTextChange) return
+                if (isInternalTextChange || loadingFileId != null) return
                 // Nova "entrada" de histórico só após uma pausa (ou ao mudar de ficheiro):
                 // assim desfazer reverte um bloco de escrita, não uma tecla, e não se
                 // guarda uma cópia do ficheiro inteiro a cada tecla.
@@ -1540,7 +1598,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                 if (startsNewUndoGroup) undoBeforeText = s?.toString() ?: ""
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (isInternalTextChange) return
+                if (isInternalTextChange || loadingFileId != null) return
                 val text = s?.toString() ?: return
                 val cursor = (start + count).coerceIn(0, text.length)
                 if (cursor <= 0) return
@@ -1559,7 +1617,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                 scheduleSuggestions()
             }
             override fun afterTextChanged(s: Editable?) {
-                if (isInternalTextChange) return
+                if (isInternalTextChange || loadingFileId != null) return
                 hasUnsavedChanges = true
                 val text = s?.toString() ?: ""
                 val currentFile = files.getOrNull(activeFileIndex) ?: return
@@ -1592,6 +1650,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
 
     private fun runSuggestions() {
         val editor = _binding?.editCode ?: return
+        if (loadingFileId != null) return
         val file = files.getOrNull(activeFileIndex) ?: return
         val text = editor.text?.toString() ?: return
         val cursor = editor.selectionStart.coerceIn(0, text.length)
@@ -1954,10 +2013,24 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     }
 
     private fun loadActiveFileInEditor() {
-        val currentFile = files.getOrNull(activeFileIndex) ?: run {
-            logDebug("loadActiveFileInEditor aborted: invalid activeFileIndex=$activeFileIndex, files=${files.size}")
+        cancelChunkedLoad()
+        var candidate = files.getOrNull(activeFileIndex)
+        if (candidate != null) {
+            candidate.content // lê do disco, se ainda não foi lido
+            if (candidate.loadFailed) {
+                toastError("Não foi possível ler «${candidate.baseName}» como texto")
+                openFileIds.remove(candidate.id)
+                activeFileIndex = -1
+                candidate = null
+                refreshTabs()
+            }
+        }
+        val currentFile = candidate
+        if (currentFile == null) {
+            showNoFile()
             return
         }
+        applyWorkspaceLayout()
         logDebug("loadActiveFileInEditor: file=${currentFile.name}, type=${currentFile.type}, length=${currentFile.content.length}")
         updateHeader()
         binding.editCode.removeCallbacks(suggestionsRunnable)
@@ -1968,8 +2041,13 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         try {
             binding.editCode.dismissDropDown()
             binding.editCode.setAdapter(null)
-            binding.editCode.setText(currentFile.content, false)
-            binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
+            val content = currentFile.content
+            if (content.length <= LARGE_FILE_CHARS) {
+                binding.editCode.setText(content, false)
+                binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
+            } else {
+                loadInChunks(currentFile.id, content)
+            }
         } catch (t: Throwable) {
             logError("loadActiveFileInEditor.setText(${currentFile.name})", t)
             throw t
@@ -1991,7 +2069,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             } finally {
                 suppressAutocomplete = false
             }
-            if (currentFile.type == FileType.CSS) {
+            if (previewStale) refreshPreview()
+            if (currentFile.type == FileType.CSS && loadingFileId == null) {
                 val text = binding.editCode.text?.toString().orEmpty()
                 val cursor = binding.editCode.selectionStart.coerceIn(0, text.length)
                 val beforeCursor = text.substring(0, cursor)
@@ -2008,10 +2087,88 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         updateUndoRedoState()
     }
 
-    private fun saveCurrentFile() {
-        if (activeFileIndex < files.size) {
-            files[activeFileIndex].content = binding.editCode.text.toString()
+    private fun showNoFile() {
+        val editor = binding.editCode
+        editor.removeCallbacks(suggestionsRunnable)
+        autoRunRunnable?.let { editor.removeCallbacks(it) }
+        isInternalTextChange = true
+        try {
+            editor.dismissDropDown()
+            editor.setText("", false)
+        } finally {
+            isInternalTextChange = false
         }
+        hideKeyboard()
+        updateHeader()
+        updateUndoRedoState()
+        applyWorkspaceLayout()
+    }
+
+    /**
+     * Ficheiros grandes: mostra logo o início e acrescenta o resto bloco a bloco, sem prender
+     * a app. Até terminar pode-se ler e deslizar, mas não editar (o texto está incompleto).
+     */
+    private fun loadInChunks(fileId: String, content: String) {
+        val editor = binding.editCode
+        var position = chunkEnd(content, 0, FIRST_CHUNK_CHARS)
+        editor.setText(content.substring(0, position), false)
+        editor.setSelection(0)
+        loadingFileId = fileId
+        // Rejeita qualquer alteração enquanto o texto não está completo
+        var appending = false
+        editor.filters = arrayOf(android.text.InputFilter { _, _, _, dest, from, to ->
+            if (appending) null else dest.subSequence(from, to)
+        })
+        val step = object : Runnable {
+            override fun run() {
+                val b = _binding ?: return
+                val end = chunkEnd(content, position, CHUNK_CHARS)
+                appending = true
+                isInternalTextChange = true
+                try {
+                    b.editCode.text?.append(content, position, end)
+                } finally {
+                    isInternalTextChange = false
+                    appending = false
+                }
+                position = end
+                if (position < content.length) {
+                    b.tvStatusSaved.text = "A carregar ${position * 100L / content.length}%"
+                    b.editCode.postDelayed(this, 16L)
+                } else {
+                    cancelChunkedLoad()
+                    scheduleHighlight(0L)
+                }
+            }
+        }
+        chunkRunnable = step
+        editor.postDelayed(step, 50L)
+    }
+
+    /** Fim do bloco: de preferência numa quebra de linha e nunca a meio de um carácter. */
+    private fun chunkEnd(text: String, start: Int, size: Int): Int {
+        if (text.length - start <= size) return text.length
+        val newline = text.lastIndexOf('\n', start + size)
+        if (newline > start) return newline + 1
+        val end = start + size
+        return if (Character.isHighSurrogate(text[end - 1])) end - 1 else end
+    }
+
+    private fun cancelChunkedLoad() {
+        val b = _binding
+        chunkRunnable?.let { b?.editCode?.removeCallbacks(it) }
+        chunkRunnable = null
+        if (loadingFileId != null) {
+            loadingFileId = null
+            b?.editCode?.filters = emptyArray<android.text.InputFilter>()
+            updateSavedIndicator()
+        }
+    }
+
+    private fun saveCurrentFile() {
+        if (loadingFileId != null) return // o editor ainda só tem parte do texto
+        val file = files.getOrNull(activeFileIndex) ?: return
+        file.content = binding.editCode.text.toString()
     }
 
     private fun scheduleAutoRun() {
@@ -2061,6 +2218,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
      * são descartadas.
      */
     private fun stepHistory(undo: Boolean) {
+        if (loadingFileId != null) return
         val from = if (undo) undoStack else redoStack
         while (from.isNotEmpty()) {
             val entry = from.removeAt(from.lastIndex)
@@ -2170,6 +2328,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
         binding.btnToolbarIndent.setOnClickListener { insertAtCursor("  ") }
         binding.btnToolbarOutdent.setOnClickListener {
+            if (loadingFileId != null) return@setOnClickListener
             val text = binding.editCode.text?.toString() ?: return@setOnClickListener
             val cursor = binding.editCode.selectionStart
             val lineStart = text.lastIndexOf('\n', cursor - 1) + 1
@@ -2341,17 +2500,22 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val projectLabel = currentProjectName ?: "Projeto sem nome"
         b.tvProjectName.text = projectLabel
         b.tvActiveFile.text = file?.name.orEmpty()
+        b.tvActiveFile.visibility = if (file == null) View.GONE else View.VISIBLE
         b.tvStatusLang.text = file?.languageLabel.orEmpty()
         b.tvDrawerProjectName.text = projectLabel
         val count = if (files.size == 1) "1 ficheiro" else "${files.size} ficheiros"
         val kinds = files.map { it.languageLabel }.distinct().joinToString(", ")
+        updateSavedIndicator()
         b.tvDrawerProjectMeta.text = if (kinds.isEmpty()) count else "$count · $kinds"
     }
 
     private fun updateSavedIndicator() {
         val b = _binding ?: return
         val ctx = context ?: return
-        if (hasUnsavedChanges) {
+        if (files.getOrNull(activeFileIndex) == null) {
+            b.tvStatusSaved.text = "● Pronto"
+            b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.primary))
+        } else if (hasUnsavedChanges) {
             b.tvStatusSaved.text = "● Por guardar"
             b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.console_warn))
         } else {
@@ -2749,7 +2913,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                 }
                 openFileIds.retainAll(files.map { it.id }.toSet())
                 val keep = if (activeId != null) files.indexOfFirst { it.id == activeId } else -1
-                activeFileIndex = if (keep >= 0) keep else files.indexOfFirst { it.id in openFileIds }.coerceAtLeast(0)
+                activeFileIndex = when {
+                    activeId == null -> -1
+                    keep >= 0 -> keep
+                    else -> files.indexOfFirst { it.id in openFileIds }.coerceAtLeast(0)
+                }
                 onStructureChanged()
                 loadActiveFileInEditor()
             }
@@ -2824,7 +2992,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                     setupProject(snapshot.map { it.copy() }, newAssets = assets.toSet(), known = knownOnDisk)
                     refreshTabs()
                     loadActiveFileInEditor()
-                    refreshPreview()
                     saveProjectToPrefs()
                     binding.drawerLayout.closeDrawers()
                 }
@@ -2894,6 +3061,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun saveProjectToStorageAction() {
         saveCurrentFile()
         val existingName = currentProjectName
+        if (existingName == null && files.isEmpty()) {
+            Toast.makeText(requireContext(), "Ainda não há nada para guardar", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (existingName != null) {
             ensureStoragePermission {
                 try {
@@ -2952,16 +3123,23 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         super.onPause()
         logDebug("onPause: persisting project state")
         saveCurrentFile()
-        saveProjectToPrefs(wait = true)
-        // Also save to storage if project has a name
+        // Primeiro o disco: o estado guardado aponta para os ficheiros já gravados
         currentProjectName?.let { name ->
             try { persistToDisk(name) } catch (_: Exception) {}
         }
+        saveProjectToPrefs(wait = true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_ACTIVE_FILE, files.getOrNull(activeFileIndex)?.name)
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
         logDebug("onDestroyView: clearing callbacks and binding")
+        cancelChunkedLoad()
+        preloadGeneration++
         autoRunRunnable?.let { binding.editCode.removeCallbacks(it) }
         autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
         highlightRunnable?.let { binding.editCode.removeCallbacks(it) }

@@ -1,5 +1,6 @@
 package ao.julogic.codestudio.model
 
+import java.io.File
 import java.util.UUID
 
 /**
@@ -7,13 +8,22 @@ import java.util.UUID
  *
  * [name] é o caminho relativo à raiz do projeto, sempre com '/' (ex.: "css/main.css").
  * O [id] é estável (sobrevive a copy()/renomear) e identifica separadores abertos.
+ *
+ * O conteúdo pode ser adiado (ver [lazy]): só é lido do disco quando alguém o pede.
  */
-data class ProjectFile(
-    val id: String = UUID.randomUUID().toString(),
+class ProjectFile private constructor(
+    val id: String,
     val name: String,
     val type: FileType,
-    var content: String
+    @Volatile private var text: TextContent
 ) {
+    constructor(
+        id: String = UUID.randomUUID().toString(),
+        name: String,
+        type: FileType,
+        content: String
+    ) : this(id, name, type, TextContent.memory(content))
+
     /** Último segmento do caminho (ex.: "main.css"). */
     val baseName: String get() = name.substringAfterLast('/')
 
@@ -22,6 +32,69 @@ data class ProjectFile(
 
     /** Rótulo para a barra de estado (ex.: "PHP", "JSON", "HTML"). */
     val languageLabel: String get() = FileKinds.languageLabel(name, type)
+
+    var content: String
+        get() = text.value
+        set(value) {
+            // Valor igual ao já lido: mantém a ligação ao ficheiro em disco
+            if (text.loadedValue != value) text = TextContent.memory(value)
+        }
+
+    /** Ficheiro em disco de onde veio o conteúdo, ou null se só existe em memória. */
+    val source: File? get() = text.source
+
+    val isLoaded: Boolean get() = text.loadedValue != null
+
+    /** true se a última leitura falhou (ficheiro desapareceu ou não é texto UTF-8). */
+    val loadFailed: Boolean get() = text.failed
+
+    /** A cópia partilha a leitura adiada (lê-se uma só vez); alterar uma não altera a outra. */
+    fun copy(id: String = this.id, name: String = this.name, type: FileType = this.type): ProjectFile =
+        ProjectFile(id, name, type, text)
+
+    /** O conteúdo passou a estar gravado em [file]. */
+    fun bindTo(file: File) {
+        val value = text.loadedValue ?: return
+        text = TextContent.disk(file, value)
+    }
+
+    /** Lê o que faltar e deixa de depender do disco (antes de mover ou apagar a pasta). */
+    fun detach() {
+        val value = content
+        if (!loadFailed) text = TextContent.memory(value)
+    }
+
+    companion object {
+        fun lazy(name: String, type: FileType, source: File): ProjectFile =
+            ProjectFile(UUID.randomUUID().toString(), name, type, TextContent.disk(source, null))
+    }
+}
+
+/** Conteúdo de um ficheiro: em memória ou lido do disco na primeira utilização. */
+private class TextContent(val source: File?, initial: String?) {
+    @Volatile
+    var loadedValue: String? = initial
+        private set
+
+    @Volatile
+    var failed = false
+        private set
+
+    val value: String get() = loadedValue ?: load()
+
+    @Synchronized
+    private fun load(): String {
+        loadedValue?.let { return it }
+        val read = source?.let { TextCache.read(it) }
+        failed = read == null
+        if (read != null) loadedValue = read
+        return read ?: ""
+    }
+
+    companion object {
+        fun memory(value: String) = TextContent(null, value)
+        fun disk(file: File, value: String?) = TextContent(file, value)
+    }
 }
 
 enum class FileType(val extension: String, val mimeLabel: String) {
