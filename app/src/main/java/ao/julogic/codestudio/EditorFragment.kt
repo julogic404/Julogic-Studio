@@ -63,10 +63,10 @@ import ao.julogic.codestudio.model.ProjectOps
 import ao.julogic.codestudio.model.ProjectPaths
 import ao.julogic.codestudio.model.ProjectSnapshot
 import ao.julogic.codestudio.model.ProjectStorage
-import ao.julogic.codestudio.terminal.dados.GestorSessoes
-import ao.julogic.codestudio.terminal.ui.AnfitriaoTerminal
-import ao.julogic.codestudio.terminal.ui.FragmentTerminal
-import ao.julogic.codestudio.terminal.ui.TerminalSuporte
+import ao.julogic.terminal.TerminalJulogic
+import ao.julogic.terminal.sessao.GestorSessoes
+import ao.julogic.terminal.ui.AnfitriaoTerminal
+import ao.julogic.terminal.ui.FragmentTerminal
 import ao.julogic.codestudio.model.ProjectTree
 import ao.julogic.codestudio.model.TreeNode
 import ao.julogic.codestudio.model.syntax.EditorTheme
@@ -1097,7 +1097,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         binding.btnStatusConsole.setOnClickListener { setPanelShown(!panelShown) }
         binding.btnPanelClose.setOnClickListener { setPanelShown(false) }
         binding.panelTabConsole.setOnClickListener { selectPanelTab(PANEL_CONSOLE) }
-        binding.panelTabTerminal.visibility = if (TerminalSuporte.disponivel) View.VISIBLE else View.GONE
+        binding.panelTabTerminal.visibility = if (TerminalJulogic.disponivel) View.VISIBLE else View.GONE
         binding.panelTabTerminal.setOnClickListener { selectPanelTab(PANEL_TERMINAL) }
         // A altura da consola acompanha o espaço de trabalho (divisor, teclado, rotação)
         binding.splitRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -1280,7 +1280,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val fm = childFragmentManager
         var existing = fm.findFragmentByTag(tag)
         // Sessão terminada (ex.: "Sair" na notificação): descarta a vista antiga para abrir um shell novo
-        if (existing != null && GestorSessoes.obter(key) == null) {
+        if (existing != null && !GestorSessoes.temSessoes(key)) {
             fm.beginTransaction().remove(existing).commitNowAllowingStateLoss()
             existing = null
         }

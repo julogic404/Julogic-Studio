@@ -8,8 +8,8 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import ao.julogic.codestudio.databinding.FragmentHomeBinding
-import ao.julogic.codestudio.terminal.ui.TerminalEcraFragment
-import ao.julogic.codestudio.terminal.ui.TerminalSuporte
+import ao.julogic.terminal.TerminalJulogic
+import ao.julogic.terminal.ui.FragmentTerminalEcra
 import ao.julogic.codestudio.update.UpdateService
 import ao.julogic.codestudio.util.ProjectManager
 
@@ -29,7 +29,7 @@ class HomeFragment : Fragment() {
         binding.tvVersion.text = getString(R.string.home_version_footer, BuildConfig.VERSION_NAME)
 
         binding.cardStart.setOnClickListener { openFragment(EditorFragment()) }
-        binding.cardTerminal.visibility = if (TerminalSuporte.disponivel) View.VISIBLE else View.GONE
+        binding.cardTerminal.visibility = if (TerminalJulogic.disponivel) View.VISIBLE else View.GONE
         binding.cardTerminal.setOnClickListener { openTerminal() }
         binding.cardSettings.setOnClickListener { openFragment(SettingsFragment()) }
         binding.cardUpdate.setOnClickListener { openFragment(UpdateFragment()) }
@@ -78,14 +78,14 @@ class HomeFragment : Fragment() {
      * senão na pasta privada da app. A sessão continua viva ao voltar atrás.
      */
     private fun openTerminal() {
-        if (!TerminalSuporte.disponivel) return
+        if (!TerminalJulogic.disponivel) return
         val projetos = try {
             ProjectManager.getProjectsRoot().takeIf { it.isDirectory && it.canWrite() }
         } catch (_: Exception) {
             null
         }
         val home = projetos ?: requireContext().filesDir
-        openFragment(TerminalEcraFragment.criar("global", home, comBanner = true, projetos = projetos))
+        openFragment(FragmentTerminalEcra.criar("global", home, comBanner = true, projetos = projetos))
     }
 
     private fun openFragment(f: Fragment) {

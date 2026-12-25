@@ -4,16 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "ao.julogic.codestudio.terminal"
+    namespace = "ao.julogic.terminal"
+    resourcePrefix = "jlt_"
     compileSdk = 36
 
     defaultConfig {
         minSdk = 21
         consumerProguardFiles("consumer-rules.pro")
-    }
-
-    buildFeatures {
-        viewBinding = true
     }
 
     compileOptions {
@@ -31,6 +28,7 @@ kotlin {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.drawerlayout)
 
     // Terminal real (PTY + emulador VT100/xterm do Termux), via JitPack (ver settings.gradle.kts).
     // A versão muda-se num único sítio: gradle/libs.versions.toml.

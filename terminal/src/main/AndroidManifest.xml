@@ -8,7 +8,7 @@
 
     <application>
         <service
-            android:name="ao.julogic.codestudio.terminal.servico.ServicoTerminal"
+            android:name="ao.julogic.terminal.servico.ServicoTerminal"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
