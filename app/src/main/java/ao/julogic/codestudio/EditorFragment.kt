@@ -202,6 +202,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         private const val KEY_EDITOR_THEME = "editor_theme"
         private const val PANEL_CONSOLE = 0
         private const val PANEL_TERMINAL = 1
+        private const val SUGGESTIONS_DELAY_MS = 120L
+        private const val CONTEXT_CHARS = 8_000
+        private const val LARGE_FILE_CHARS = 60_000
+        private val saveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
         private const val UNDO_GROUP_MS = 900L          // pausa que fecha um grupo de digitação
         private const val MAX_UNDO_ENTRIES = 200
         private const val MAX_UNDO_CHARS = 6_000_000L   // ~12 MB de texto no pior caso
@@ -328,17 +332,38 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
     }
 
-    private fun saveProjectToPrefs() {
-        prefs.edit()
-            .putString(KEY_FILES, filesToJsonString(files))
-            .putInt(KEY_ACTIVE_INDEX, activeFileIndex)
-            .putString(KEY_FOLDERS, stringSetToJson(folders))
-            .putString(KEY_ASSETS, stringSetToJson(assets))
-            .putString(KEY_DISK_KNOWN, stringSetToJson(knownOnDisk))
-            .putString(KEY_PROJECT_NAME, currentProjectName)
-            .putString(KEY_TEMPLATE_ID, currentTemplateId)
-            .putString(KEY_TEMPLATE_SNAPSHOT, currentTemplateSnapshot?.let { filesToJsonString(it) })
-            .apply()
+    /**
+     * Guarda o projecto. A cópia dos dados é feita já; a conversão para JSON (pesada em
+     * projectos grandes) corre em segundo plano, por ordem.
+     * [wait] = true espera que termine (ex.: ao sair do ecrã).
+     */
+    private fun saveProjectToPrefs(wait: Boolean = false) {
+        val store = prefs
+        val filesCopy = files.map { it.copy() }
+        val index = activeFileIndex
+        val foldersCopy = folders.toSet()
+        val assetsCopy = assets.toSet()
+        val diskCopy = knownOnDisk.toSet()
+        val name = currentProjectName
+        val templateId = currentTemplateId
+        val templateCopy = currentTemplateSnapshot?.map { it.copy() }
+        val task = saveExecutor.submit {
+            try {
+                store.edit()
+                    .putString(KEY_FILES, filesToJsonString(filesCopy))
+                    .putInt(KEY_ACTIVE_INDEX, index)
+                    .putString(KEY_FOLDERS, stringSetToJson(foldersCopy))
+                    .putString(KEY_ASSETS, stringSetToJson(assetsCopy))
+                    .putString(KEY_DISK_KNOWN, stringSetToJson(diskCopy))
+                    .putString(KEY_PROJECT_NAME, name)
+                    .putString(KEY_TEMPLATE_ID, templateId)
+                    .putString(KEY_TEMPLATE_SNAPSHOT, templateCopy?.let { filesToJsonString(it) })
+                    .apply()
+            } catch (t: Throwable) {
+                logError("saveProjectToPrefs", t)
+            }
+        }
+        if (wait) task.get()
     }
 
     private fun loadProjectFromPrefs(): Pair<List<ProjectFile>, Int>? {
@@ -356,6 +381,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     }
 
     private fun clearSavedProject() {
+        saveExecutor.submit {}.get() // uma gravação pendente não pode repor o que vamos apagar
         prefs.edit().clear().apply()
         currentTemplateId = null
         currentTemplateSnapshot = null
@@ -364,7 +390,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun scheduleAutoSave() {
         autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
         autoSaveRunnable = Runnable { saveProjectToPrefs() }
-        binding.editCode.postDelayed(autoSaveRunnable!!, 500)
+        binding.editCode.postDelayed(autoSaveRunnable!!, 1500)
     }
 
     // endregion
@@ -1529,8 +1555,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                     tryAutoClose(lastChar, cursor, fileType)
                 }
 
-                // Refresh suggestions based on current context.
-                refreshContextualSuggestions(text.substring(0, cursor), fileType, lastChar, text, syntaxCtx)
+                // Sugestões só quando há uma breve pausa: não atrasam cada tecla
+                scheduleSuggestions()
             }
             override fun afterTextChanged(s: Editable?) {
                 if (isInternalTextChange) return
@@ -1554,6 +1580,27 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         })
         applySuggestionMode() // o limiar acima é reposto a 1: reaplica a regra do modo actual
         loadActiveFileInEditor()
+    }
+
+    private val suggestionsRunnable = Runnable { runSuggestions() }
+
+    private fun scheduleSuggestions() {
+        val editor = _binding?.editCode ?: return
+        editor.removeCallbacks(suggestionsRunnable)
+        editor.postDelayed(suggestionsRunnable, SUGGESTIONS_DELAY_MS)
+    }
+
+    private fun runSuggestions() {
+        val editor = _binding?.editCode ?: return
+        val file = files.getOrNull(activeFileIndex) ?: return
+        val text = editor.text?.toString() ?: return
+        val cursor = editor.selectionStart.coerceIn(0, text.length)
+        if (cursor <= 0) return
+        val syntaxCtx = highlighter.contextAt(text, cursor)
+        val fileType = effectiveType(syntaxCtx, file.type)
+        // Só o CSS precisa de todo o texto anterior (contar chavetas); o resto usa o que está perto
+        val from = if (fileType == FileType.CSS) 0 else maxOf(0, cursor - CONTEXT_CHARS)
+        refreshContextualSuggestions(text.substring(from, cursor), fileType, text[cursor - 1], text, syntaxCtx)
     }
 
     /**
@@ -1667,6 +1714,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
 
         suggestionAdapter.setItems(items)
+        binding.editCode.refilter()
         safeShowSuggestions()
     }
 
@@ -1912,6 +1960,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
         logDebug("loadActiveFileInEditor: file=${currentFile.name}, type=${currentFile.type}, length=${currentFile.content.length}")
         updateHeader()
+        binding.editCode.removeCallbacks(suggestionsRunnable)
         highlighter.setLanguageFor(currentFile.name)
         binding.editCode.foldMode = FoldMode.forPath(currentFile.name) // code folding conforme a extensão
         suppressAutocomplete = true
@@ -1969,7 +2018,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         if (!autoRun) return
         autoRunRunnable?.let { binding.editCode.removeCallbacks(it) }
         autoRunRunnable = Runnable { refreshPreview() }
-        binding.editCode.postDelayed(autoRunRunnable!!, 800)
+        // Ficheiros grandes: espera por uma pausa maior antes de recarregar a pré-visualização
+        val large = (binding.editCode.text?.length ?: 0) > LARGE_FILE_CHARS
+        binding.editCode.postDelayed(autoRunRunnable!!, if (large) 2000L else 800L)
     }
 
     // endregion
@@ -2901,7 +2952,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         super.onPause()
         logDebug("onPause: persisting project state")
         saveCurrentFile()
-        saveProjectToPrefs()
+        saveProjectToPrefs(wait = true)
         // Also save to storage if project has a name
         currentProjectName?.let { name ->
             try { persistToDisk(name) } catch (_: Exception) {}
@@ -2914,6 +2965,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         autoRunRunnable?.let { binding.editCode.removeCallbacks(it) }
         autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
         highlightRunnable?.let { binding.editCode.removeCallbacks(it) }
+        binding.editCode.removeCallbacks(suggestionsRunnable)
         binding.editCode.onScrolled = null
         keyboardLayoutListener?.let { l ->
             val vto = binding.root.viewTreeObserver

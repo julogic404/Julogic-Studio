@@ -11,9 +11,11 @@ import android.graphics.RectF
 import android.text.Layout
 import android.text.InputType
 import android.text.Spanned
+import android.text.Editable
+import android.text.TextWatcher
+import android.os.Build
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatAutoCompleteTextView
 import ao.julogic.codestudio.model.folding.FoldFinder
@@ -70,6 +72,23 @@ class LineNumberedEditor @JvmOverloads constructor(
         )
         // A barra de scroll do sistema é substituída pelo "scrubber" desenhado abaixo
         isVerticalScrollBarEnabled = false
+        // Quebra de linhas simples e sem hifenização: o layout de ficheiros grandes fica mais leve
+        if (Build.VERSION.SDK_INT >= 23) {
+            breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+            hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+        }
+        // Conta as linhas só na zona alterada (em vez de percorrer o ficheiro a cada tecla)
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+                // Recua a cache de linha para antes da edição, onde o texto não muda
+                if (cacheOffset > start) logicalLineAt(s, start)
+                totalLines -= newlines(s, start, start + count)
+            }
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+                totalLines += newlines(s, start, start + count)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         // Defer first padding update to after attributes have been applied
         post { initialized = true; safeUpdateGutterWidth() }
     }
@@ -95,10 +114,26 @@ class LineNumberedEditor @JvmOverloads constructor(
 
 
 
+    /**
+     * O AutoCompleteTextView filtraria com o ficheiro INTEIRO (copiado a cada tecla).
+     * Basta a palavra que está antes do cursor.
+     */
+    override fun performFiltering(text: CharSequence?, keyCode: Int) {
+        if (text == null) return super.performFiltering(text, keyCode)
+        val cursor = selectionEnd.coerceIn(0, text.length)
+        var start = cursor
+        while (start > 0 && cursor - start < 80 &&
+            (text[start - 1].isLetterOrDigit() || text[start - 1] in "-_$.")
+        ) start--
+        super.performFiltering(text.substring(start, cursor), keyCode)
+    }
+
+    /** Volta a filtrar depois de a lista de sugestões mudar. */
+    fun refilter() = performFiltering(text, 0)
+
     private fun safeUpdateGutterWidth() {
         try {
-            val lineCount = (text?.toString()?.count { it == '\n' } ?: 0) + 1
-            val digits = lineCount.toString().length.coerceAtLeast(2)
+            val digits = totalLines.toString().length.coerceAtLeast(2)
             gutterWidth = (lineNumberPaint.measureText("0".repeat(digits))).toInt() + gutterPadding * 3 + foldColumnPx()
             setPadding(
                 gutterWidth + gutterPadding,
@@ -114,34 +149,34 @@ class LineNumberedEditor @JvmOverloads constructor(
     /** Chamado sempre que o cursor muda: (linha, coluna), ambas a começar em 1. */
     var onCursorChanged: ((line: Int, column: Int) -> Unit)? = null
 
-    // Cache do número da linha lógica: evita contar '\n' desde o início a cada desenho/cursor.
+    private var totalLines = 1
+
+    private fun newlines(s: CharSequence, from: Int, to: Int): Int {
+        var n = 0
+        for (i in from until to) if (s[i] == '\n') n++
+        return n
+    }
+
+    // Cache do número da linha lógica: só anda a distância desde a última posição pedida.
     private var textVersion = 0
-    private var cacheVersion = -1
     private var cacheOffset = 0
     private var cacheLine = 1
 
-    /** Número (a partir de 1) da linha lógica que contém [offset]; reaproveita a posição anterior. */
+    /** Número (a partir de 1) da linha lógica que contém [offset]. */
     private fun logicalLineAt(txt: CharSequence, offset: Int): Int {
         val target = offset.coerceIn(0, txt.length)
-        if (cacheVersion != textVersion || cacheOffset > txt.length) {
-            cacheVersion = textVersion
-            cacheOffset = 0
-            cacheLine = 1
-        }
         var pos = cacheOffset
         var line = cacheLine
-        if (target >= pos) {
-            while (pos < target) {
-                if (txt[pos] == '\n') line++
-                pos++
-            }
-        } else {
-            while (pos > target) {
-                pos--
-                if (txt[pos] == '\n') line--
-            }
+        if (pos > txt.length || target < pos / 2) {
+            pos = 0
+            line = 1
         }
-        cacheOffset = pos
+        if (target >= pos) {
+            line += newlines(txt, pos, target)
+        } else {
+            line -= newlines(txt, target, pos)
+        }
+        cacheOffset = target
         cacheLine = line
         return line
     }
@@ -188,26 +223,15 @@ class LineNumberedEditor @JvmOverloads constructor(
 
     override fun onScrollChanged(horiz: Int, vert: Int, oldHoriz: Int, oldVert: Int) {
         super.onScrollChanged(horiz, vert, oldHoriz, oldVert)
-        if (foldReady) {
-            if (holdScroll && !thumbDragging && !applyingHold && vert != holdScrollY) {
-                // Algo (ex.: "mostrar o cursor") moveu o texto depois de largar o polegar: repõe
-                applyingHold = true
-                try {
-                    val max = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
-                    scrollTo(scrollX, holdScrollY.coerceIn(0, max))
-                } finally {
-                    applyingHold = false
-                }
-            }
-            showThumb()
-        }
+        if (foldReady) showThumb()
         onScrolled?.invoke()
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         // O cursor nunca fica numa linha escondida: entrar numa zona recolhida expande-a
-        if (foldReady && holdScroll && SystemClock.uptimeMillis() - holdSince > 500L) holdScroll = false
+        // O cursor mudou (toque, teclado, setas): o editor volta a segui-lo
+        userScrolled = false
         if (foldReady && activeFolds.isNotEmpty() && !foldBusy) unfoldAround(selStart, selEnd)
         // Pode ser chamado durante a construção da View, antes de o callback existir.
         val callback = onCursorChanged ?: return
@@ -223,7 +247,7 @@ class LineNumberedEditor @JvmOverloads constructor(
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
         textVersion++
         if (foldReady) {
-            holdScroll = false // ao escrever, o editor volta a seguir o cursor
+            userScrolled = false // ao escrever, o editor volta a seguir o cursor
             onFoldTextChanged(start, lengthBefore, lengthAfter)
         }
         if (initialized) safeUpdateGutterWidth()
@@ -540,6 +564,7 @@ class LineNumberedEditor @JvmOverloads constructor(
         if (foldReady) {
             removeCallbacks(foldScanRunnable)
             removeCallbacks(thumbHideRunnable)
+            removeCallbacks(clampScrollRunnable)
             thumbFade?.cancel()
         }
         super.onDetachedFromWindow()
@@ -627,15 +652,28 @@ class LineNumberedEditor @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
     }
 
-    // Posição "agarrada" depois de arrastar o polegar. O TextView tem o hábito de voltar a mostrar
-    // o cursor (bringPointIntoView) em quase qualquer relayout; sem isto, ao largar o polegar o
-    // texto saltava de volta para onde estava o cursor.
-    private var holdScroll = false
-    private var holdScrollY = 0
-    private var holdSince = 0L
-    private var applyingHold = false
+    // true depois de o utilizador navegar (dedo ou polegar). O TextView volta a mostrar o cursor
+    // em quase qualquer relayout (ex.: o teclado abre ao largar o dedo); enquanto isto estiver
+    // activo ignoramos esse pedido e o texto fica onde foi deixado.
+    private var userScrolled = false
 
     private var touchDownScrollY = 0
+    private var touchDownSelStart = 0
+    private var touchDownSelEnd = 0
+
+    override fun bringPointIntoView(offset: Int): Boolean =
+        if (userScrolled) false else super.bringPointIntoView(offset)
+
+    /** O toque actual está a fazer scroll (e não a seleccionar texto). */
+    private fun isScrollGesture(): Boolean =
+        scrollY != touchDownScrollY &&
+            selectionStart == touchDownSelStart && selectionEnd == touchDownSelEnd
+
+    /** Depois de o editor mudar de tamanho não pode sobrar espaço vazio por baixo do texto. */
+    private val clampScrollRunnable = Runnable {
+        val max = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+        if (scrollY > max) scrollTo(scrollX, max)
+    }
 
     private var thumbAlpha = 0f
     private var thumbDragging = false
@@ -680,18 +718,6 @@ class LineNumberedEditor @JvmOverloads constructor(
         return top to thumbH
     }
 
-    private fun totalLogicalLines(txt: CharSequence): Int {
-        if (totalLinesVersion != textVersion) {
-            var n = 1
-            for (i in txt.indices) if (txt[i] == '\n') n++
-            totalLines = n
-            totalLinesVersion = textVersion
-        }
-        return totalLines
-    }
-    private var totalLines = 1
-    private var totalLinesVersion = -1
-
     private fun drawScrubber(canvas: Canvas, l: Layout, txt: CharSequence) {
         if (thumbAlpha <= 0.01f && !thumbDragging) return
         val (top, thumbH) = thumbGeometry() ?: return
@@ -706,7 +732,7 @@ class LineNumberedEditor @JvmOverloads constructor(
             // Balão "Linha N / M" ao lado do polegar
             val firstLine = l.getLineForVertical(scrollY)
             val current = logicalLineAt(txt, l.getLineStart(firstLine))
-            val label = "$current / ${totalLogicalLines(txt)}"
+            val label = "$current / $totalLines"
             bubbleTextPaint.textSize = textSize * 0.9f
             bubbleTextPaint.color = bubbleTextColor
             val padH = dp(10f)
@@ -733,16 +759,16 @@ class LineNumberedEditor @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (foldReady) holdScroll = false // a área visível mudou (teclado, painel...): volta o comportamento normal
+        if (foldReady && userScrolled) post(clampScrollRunnable)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 1) arrastar o polegar da barra de scroll
         if (handleScrub(event)) return true
-        // Qualquer outro toque novo devolve o controlo do scroll ao TextView
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            holdScroll = false
             touchDownScrollY = scrollY
+            touchDownSelStart = selectionStart
+            touchDownSelEnd = selectionEnd
         }
 
         // 2) tocar no chevron do gutter ou na pastilha "···" recolhe/expande
@@ -771,16 +797,26 @@ class LineNumberedEditor @JvmOverloads constructor(
                 return true
             }
         }
-        val handled = super.onTouchEvent(event)
-        if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) &&
-            scrollY != touchDownScrollY
-        ) {
-            // O utilizador arrastou o texto: a posição onde largou é a que fica
-            holdScroll = true
-            holdScrollY = scrollY
-            holdSince = SystemClock.uptimeMillis()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val handled = super.onTouchEvent(event)
+                if (isScrollGesture()) userScrolled = true
+                return handled
+            }
+            MotionEvent.ACTION_UP -> {
+                if (isScrollGesture()) {
+                    userScrolled = true
+                    // Fim de um scroll não é um toque: não abre o teclado nem move o cursor
+                    val cancel = MotionEvent.obtain(event)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
+                    return true
+                }
+                userScrolled = false // toque simples: o editor volta a seguir o cursor
+            }
         }
-        return handled
+        return super.onTouchEvent(event)
     }
 
     private fun handleScrub(event: MotionEvent): Boolean {
@@ -793,9 +829,7 @@ class LineNumberedEditor @JvmOverloads constructor(
                 val onThumb = event.y >= top - dp(16f) && event.y <= top + thumbH + dp(16f)
                 if (!inZone || !onThumb) return false
                 thumbDragging = true
-                holdScroll = true
-                holdScrollY = scrollY
-                holdSince = SystemClock.uptimeMillis()
+                userScrolled = true
                 thumbGrabOffset = (event.y - top).coerceIn(0f, thumbH)
                 thumbFade?.cancel()
                 thumbAlpha = 1f
@@ -814,15 +848,12 @@ class LineNumberedEditor @JvmOverloads constructor(
                 val newTop = (event.y - thumbGrabOffset).coerceIn(trackTop, trackTop + track - thumbH)
                 val fraction = if (track - thumbH <= 0f) 0f else (newTop - trackTop) / (track - thumbH)
                 scrollTo(scrollX, (fraction * (range - extent)).toInt())
-                holdScrollY = scrollY
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!thumbDragging) return false
                 thumbDragging = false
-                holdScrollY = scrollY          // a posição onde parou é a que fica
-                holdSince = SystemClock.uptimeMillis()
                 parent?.requestDisallowInterceptTouchEvent(false)
                 postDelayed(thumbHideRunnable, 900L)
                 invalidate()

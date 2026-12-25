@@ -43,19 +43,26 @@ class EditorHighlighter {
     private var used = 0
     private var attachedTo: Editable? = null
 
+    // Linhas que já têm cor. Enquanto a zona visível couber aqui, não há nada a refazer.
+    private var coveredFirst = 0
+    private var coveredLast = -1
+
     /** false para ficheiros sem lexer (texto simples). */
     val hasLexer: Boolean get() = document != null
 
     fun setLanguageFor(path: String) {
+        coveredLast = -1
         val profile = SyntaxLanguages.forPath(path)
         document = if (profile == null) null else SyntaxDocument(profile.lexer, profile.lang)
     }
 
     fun setTheme(newTheme: EditorTheme) {
         theme = newTheme
+        coveredLast = -1
     }
 
     fun noteEdit(start: Int, before: Int, count: Int) {
+        coveredLast = -1
         document?.noteEdit(start, before, count)
     }
 
@@ -68,6 +75,7 @@ class EditorHighlighter {
             for (k in 0 until used) editable.removeSpan(pool[k])
         }
         used = 0
+        coveredLast = -1
     }
 
     /** Aplica realce às linhas em volta de [fromOffset]..[toOffset] (a zona visível). */
@@ -76,12 +84,17 @@ class EditorHighlighter {
             // Texto novo (setText cria outro Editable): os spans antigos já não existem lá.
             attachedTo = editable
             used = 0
+            coveredLast = -1
         }
         val doc = document
         if (doc == null) {
             clear(editable)
             return
         }
+
+        if (coveredLast >= 0 &&
+            doc.lineOfOffset(fromOffset) >= coveredFirst && doc.lineOfOffset(toOffset) <= coveredLast
+        ) return
 
         val text = editable.toString()
         doc.update(text)
@@ -107,5 +120,7 @@ class EditorHighlighter {
         })
         for (k in count until used) editable.removeSpan(pool[k])
         used = count
+        coveredFirst = first
+        coveredLast = last
     }
 }

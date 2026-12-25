@@ -100,12 +100,10 @@ class TagSuggestionAdapter(
             }
             val query = tail.lowercase()
 
-            val results: List<SuggestionItem> = if (query.isEmpty()) {
-                allItems
-            } else {
+            fun matches(q: String): List<SuggestionItem> =
                 allItems.asSequence()
                     .mapNotNull { item ->
-                        val score = fuzzyScore(query, item.label.lowercase())
+                        val score = fuzzyScore(q, item.label.lowercase())
                         if (score > Int.MIN_VALUE) item to score else null
                     }
                     .sortedWith(
@@ -115,6 +113,12 @@ class TagSuggestionAdapter(
                     )
                     .map { it.first }
                     .toList()
+
+            val results: List<SuggestionItem> = if (query.isEmpty()) {
+                allItems
+            } else {
+                matches(query)
+                    .ifEmpty { matches(query.substringAfterLast('.')) } // membro: "obj.par"
                     .ifEmpty { allItems } // fall back to full list so dropdown still opens
             }
             return FilterResults().apply {
