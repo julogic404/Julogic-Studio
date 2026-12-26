@@ -1,0 +1,122 @@
+# Compila o ambiente do terminal para o NOSSO pacote e guarda:
+#   app/src/main/jniLibs/<abi>/libtermux-bootstrap.so   (commit no ramo atual, em nome de quem correu)
+#   repositório apt com todos os .deb compilados        (ramo gh-pages)
+# Só corre manualmente. Uma arquitetura por execução; pode demorar várias horas.
+# Depois da primeira execução: Settings > Pages > Deploy from a branch > gh-pages.
+name: Terminal - bootstrap e pacotes
+
+on:
+  workflow_dispatch:
+    inputs:
+      arquitetura:
+        description: Arquitetura
+        type: choice
+        options: [aarch64, arm]
+        default: aarch64
+      pacote:
+        description: applicationId da app
+        default: ao.julogic.codestudio
+      extras:
+        description: Pacotes extra (separados por vírgula)
+        default: proot,git
+      ref_termux:
+        description: Ramo, tag ou commit do termux-packages
+        default: master
+
+permissions:
+  contents: write
+
+concurrency:
+  group: terminal-pacotes
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      ARCH: ${{ inputs.arquitetura }}
+      PACOTE: ${{ inputs.pacote }}
+      EXTRAS: ${{ inputs.extras }}
+      REF: ${{ inputs.ref_termux }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Libertar espaço
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/system-images
+
+      - name: Preparar o termux-packages para o nosso pacote
+        run: |
+          set -euo pipefail
+          [[ "$PACOTE" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]] || { echo "::error::applicationId inválido"; exit 1; }
+          dono=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')
+          echo "URL_REPO=https://$dono.github.io/${GITHUB_REPOSITORY#*/}" >> "$GITHUB_ENV"
+          git clone https://github.com/termux/termux-packages "$RUNNER_TEMP/tp"
+          cd "$RUNNER_TEMP/tp"
+          git checkout "$REF"
+          sed -i "s|^TERMUX_APP__PACKAGE_NAME=.*|TERMUX_APP__PACKAGE_NAME=\"$PACOTE\"|" scripts/properties.sh
+          grep -q "^TERMUX_APP__PACKAGE_NAME=\"$PACOTE\"" scripts/properties.sh
+
+      - name: Compilar (a partir do código-fonte)
+        run: |
+          cd "$RUNNER_TEMP/tp"
+          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures "$ARCH" --add "$EXTRAS"
+
+      - name: Criar libtermux-bootstrap.so
+        run: |
+          set -euo pipefail
+          case "$ARCH" in
+            aarch64) abi=arm64-v8a;   cc=aarch64-linux-android24-clang ;;
+            arm)     abi=armeabi-v7a; cc=armv7a-linux-androideabi24-clang ;;
+          esac
+          cp "$RUNNER_TEMP/tp/bootstrap-$ARCH.zip" tools/terminal/bootstrap.zip
+          dir="app/src/main/jniLibs/$abi"; mkdir -p "$dir"
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/$cc" \
+            -shared -fPIC -Os -s -Wl,-z,max-page-size=16384 -Wa,-I,tools/terminal -I tools/terminal \
+            tools/terminal/bootstrap.c tools/terminal/blob.S -o "$dir/libtermux-bootstrap.so"
+          rm tools/terminal/bootstrap.zip
+          mkdir -p app/src/main/assets/julogic-terminal
+          echo "$PACOTE"   > app/src/main/assets/julogic-terminal/pacote.txt
+          echo "$URL_REPO" > app/src/main/assets/julogic-terminal/repositorio.txt
+          echo "SO=$dir/libtermux-bootstrap.so" >> "$GITHUB_ENV"
+
+      - name: Guardar o resultado (cópia de segurança)
+        uses: actions/upload-artifact@v4
+        with:
+          name: terminal-${{ inputs.arquitetura }}
+          path: |
+            app/src/main/jniLibs/**/libtermux-bootstrap.so
+            ${{ runner.temp }}/tp/output/*.deb
+
+      - name: Configurar Git em nome de quem executou
+        env:
+          ATOR: ${{ github.actor }}
+          ATOR_ID: ${{ github.actor_id }}
+        run: |
+          git config --global user.name "$ATOR"
+          git config --global user.email "${ATOR_ID}+${ATOR}@users.noreply.github.com"
+
+      - name: Publicar o repositório apt (gh-pages)
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/site"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
+            git fetch --depth 1 origin gh-pages
+            git worktree add -B gh-pages "$site" FETCH_HEAD
+          else
+            git worktree add --detach "$site"
+            git -C "$site" checkout --orphan gh-pages
+            git -C "$site" rm -rfq .
+          fi
+          bash tools/terminal/publicar_repo.sh "$RUNNER_TEMP/tp/output" "$site"
+          git -C "$site" add -A
+          git -C "$site" diff --cached --quiet || git -C "$site" commit -qm "Pacotes $ARCH"
+          git -C "$site" push origin HEAD:gh-pages
+
+      - name: Guardar a biblioteca no projeto
+        run: |
+          set -euo pipefail
+          git add -f "$SO" app/src/main/assets/julogic-terminal
+          git diff --cached --quiet && exit 0
+          git commit -qm "Bootstrap do terminal ($ARCH)"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
