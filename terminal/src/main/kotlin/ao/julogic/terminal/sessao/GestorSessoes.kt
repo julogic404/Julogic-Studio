@@ -2,6 +2,7 @@ package ao.julogic.terminal.sessao
 
 import android.content.Context
 import ao.julogic.terminal.TerminalJulogic
+import ao.julogic.terminal.ambiente.Ambiente
 import ao.julogic.terminal.servico.ServicoTerminal
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
@@ -39,7 +40,8 @@ object GestorSessoes {
         pasta.mkdirs()
         val env = AmbienteShell.preparar(app, config, pasta, comBanner, projetos)
         val numero = (doGrupo(grupo).maxOfOrNull { it.numero } ?: 0) + 1
-        val sessao = SessaoTerminal(numero, grupo, pasta, config.shell, config.linhasHistorico, env, app)
+        val shell = if (Ambiente.instalado(app)) "${Ambiente.prefixo(app).path}/bin/login" else config.shell
+        val sessao = SessaoTerminal(numero, grupo, pasta, shell, config.linhasHistorico, env, app)
         sessoes.add(sessao)
         ServicoTerminal.sinalizar(app)
         escolher(sessao)

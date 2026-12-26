@@ -3,6 +3,7 @@ package ao.julogic.terminal.sessao
 import android.content.Context
 import ao.julogic.terminal.ConfigTerminal
 import ao.julogic.terminal.R
+import ao.julogic.terminal.ambiente.Ambiente
 import java.io.File
 
 /** Prepara o ficheiro de arranque do shell (`ENV`), os textos e as variáveis de ambiente. */
@@ -24,7 +25,11 @@ internal object AmbienteShell {
             .filter { NOME_VALIDO.matches(it.nome) }
             .joinToString("") { "${it.nome}() { _jl_app ${it.nome}; }\n" }
         val rc = File(etc, "rc.sh").apply { writeText(base + comandos) }
-        val ajuda = File(etc, "ajuda.txt").apply { writeText(Textos.ajuda(config)) }
+        val nativo = Ambiente.instalado(ctx)
+        if (nativo) Ambiente.configurar(ctx)
+        val pacotes = if (!nativo) "" else "\n\nPacotes:\n  pkg install <nome>   do repositório próprio\n" +
+            "  jl-offline <nome>    reinstalar sem rede\n  jl-oficial           repositório oficial (com PRoot)\n"
+        val ajuda = File(etc, "ajuda.txt").apply { writeText(Textos.ajuda(config) + pacotes) }
 
         val sistema = System.getenv()
         val env = LinkedHashMap<String, String>()
@@ -38,7 +43,12 @@ internal object AmbienteShell {
         env["LANG"] = "en_US.UTF-8"
         env["TMPDIR"] = ctx.cacheDir.absolutePath
         env["JULOGIC_ROOT"] = ctx.filesDir.absolutePath
-        env["ENV"] = rc.absolutePath            // lido pelo shell interativo (mksh)
+        if (nativo) {
+            env.putAll(Ambiente.variaveis(ctx))
+            env["JL_RC"] = rc.absolutePath      // carregado por etc/profile.d (bash)
+        } else {
+            env["ENV"] = rc.absolutePath        // lido pelo shell interativo (mksh)
+        }
         env["JL_AJUDA"] = ajuda.absolutePath
         if (projetos != null) env["JL_PROJETOS"] = projetos.absolutePath
         if (comBanner) {

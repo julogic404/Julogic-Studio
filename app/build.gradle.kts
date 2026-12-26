@@ -22,7 +22,8 @@ android {
     defaultConfig {
         applicationId = "ao.julogic.codestudio"
         minSdk = 21
-        targetSdk = 34
+        // 28: a partir de 29 o Android não deixa executar binários instalados pelo terminal (pkg)
+        targetSdk = 28
         versionCode = 2
         versionName = "1.1.1"
 
@@ -59,6 +60,10 @@ android {
                 keyPassword = keyPasswordProp
             }
         }
+    }
+
+    lint {
+        disable += "ExpiredTargetSdkVersion"
     }
 
     buildFeatures {

@@ -22,4 +22,6 @@
     <string name="jlt_limite_sessoes">Limite de sessões atingido</string>
     <string name="jlt_sem_urls">Não há ligações no terminal</string>
     <string name="jlt_copiado">Ligação copiada</string>
+    <string name="jlt_a_instalar">A preparar o ambiente do terminal…</string>
+    <string name="jlt_instalacao_falhou">Falha ao preparar o ambiente: %1$s</string>
 </resources>

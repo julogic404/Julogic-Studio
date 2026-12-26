@@ -32,6 +32,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import ao.julogic.terminal.R
+import ao.julogic.terminal.ambiente.Ambiente
 import ao.julogic.terminal.TerminalJulogic
 import ao.julogic.terminal.sessao.GestorSessoes
 import ao.julogic.terminal.sessao.SessaoTerminal
@@ -113,6 +114,19 @@ class FragmentTerminal : Fragment() {
     // ------------------------------------------------------------------ sessões
 
     fun novaSessao() {
+        val ctx = requireContext()
+        if (Ambiente.precisaInstalar(ctx)) {
+            avisar(getString(R.string.jlt_a_instalar))
+            Ambiente.instalar(ctx) { erro ->
+                if (!isAdded || view == null) return@instalar
+                if (erro != null) avisar(getString(R.string.jlt_instalacao_falhou, erro))
+                if (!GestorSessoes.temSessoes(grupo) && !isStateSaved) {
+                    novaSessao()
+                    atualizar()
+                }
+            }
+            return
+        }
         val args = requireArguments()
         val pasta = File(args.getString(ARG_PASTA) ?: requireContext().filesDir.absolutePath)
         val criada = GestorSessoes.criar(

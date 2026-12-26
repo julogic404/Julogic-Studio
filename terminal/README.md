@@ -50,3 +50,24 @@ receber os comandos declarados em `ConfigTerminal`.
 ## Limites
 
 Corre o `sh` do Android. Não traz `pkg`/`apt`, Node nem Python.
+
+## Pacotes (`pkg install`)
+
+Requisitos na app: `targetSdk = 28` (fora da Play Store) e a biblioteca gerada pelo workflow.
+
+1. Actions > **Terminal - bootstrap e pacotes** > Run workflow (`aarch64`; depois `arm` se precisar).
+2. Settings > Pages > Deploy from a branch > `gh-pages`.
+3. Compile a APK. No primeiro terminal o ambiente é instalado (sem rede).
+
+| Comando | Origem |
+|---|---|
+| `pkg install <nome>` | repositório próprio (o que o workflow compilou; junte nomes em "extras") |
+| `jl-offline <nome>` | cache local, sem rede |
+| `jl-oficial instalar <nome>` / `jl-oficial correr <cmd>` | repositório oficial do Termux, com PRoot |
+
+Sem a biblioteca, o terminal usa o shell do Android, como antes.
+
+Noutro projeto: copie o módulo `terminal`, o workflow e `tools/terminal`, e indique o `applicationId`
+dele no workflow. Cada pacote precisa do seu próprio bootstrap.
+
+O repositório próprio é usado com `[trusted=yes]` (HTTPS, sem assinatura GPG).
