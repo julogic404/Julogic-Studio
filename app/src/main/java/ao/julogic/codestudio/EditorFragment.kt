@@ -81,7 +81,14 @@ import ao.julogic.codestudio.preview.PreviewSession
 import ao.julogic.codestudio.preview.PreviewWebViewClient
 import ao.julogic.codestudio.preview.SiteData
 import ao.julogic.codestudio.model.Template
-import ao.julogic.codestudio.model.Templates
+import ao.julogic.codestudio.model.ProjectFolders
+import ao.julogic.codestudio.lista.AnfitriaoLista
+import ao.julogic.codestudio.lista.ListaBase
+import ao.julogic.codestudio.lista.ProjetosFragment
+import ao.julogic.codestudio.lista.TemplatesFragment
+import ao.julogic.codestudio.update.TemplateAberto
+import ao.julogic.codestudio.update.TemplateStore
+import ao.julogic.codestudio.util.EstadoEditor
 import ao.julogic.codestudio.util.ProjectManager
 import ao.julogic.codestudio.lang.emmet.Emmet
 import ao.julogic.codestudio.lang.intellisense.IntelliSense
@@ -92,11 +99,10 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
-import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class EditorFragment : Fragment(), AnfitriaoTerminal {
+class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private var _binding: FragmentEditorBinding? = null
     private val binding get() = _binding!!
@@ -165,8 +171,16 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             field = value
             if (_binding != null) updateHeader()
         }
+    /** Pasta do projeto aberto; pode estar em qualquer sítio do armazenamento. */
+    private var currentProjectDir: File? = null
+    // Template aberto: só existe em memória até ser guardado como projeto
     private var currentTemplateId: String? = null
-    private var currentTemplateSnapshot: List<ProjectFile>? = null
+    private var templateName: String? = null
+    private var templateDir: File? = null                // imagens e fontes do template (ZIP)
+
+    private val criarZip = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { destino -> if (destino != null) escreverZip(destino) }
 
     // Permission launcher
     private val storagePermissionLauncher = registerForActivityResult(
@@ -196,9 +210,16 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         private const val TAG = "EditorFragment"
         private const val PREFS_NAME = "codestudio_project"
         private const val KEY_FILES = "files_json"
-        private const val KEY_PROJECT_NAME = "project_name"
-        private const val KEY_TEMPLATE_ID = "template_id"
-        private const val KEY_TEMPLATE_SNAPSHOT = "template_snapshot"
+        private const val ARG_PROJETO = "abrir_projeto"
+        private const val ARG_TEMPLATE = "abrir_template"
+
+        fun comProjeto(caminho: String) = EditorFragment().apply {
+            arguments = Bundle().apply { putString(ARG_PROJETO, caminho) }
+        }
+
+        fun comTemplate(id: String) = EditorFragment().apply {
+            arguments = Bundle().apply { putString(ARG_TEMPLATE, id) }
+        }
         private const val KEY_FOLDERS = "folders_json"
         private const val KEY_ASSETS = "assets_json"
         private const val KEY_DISK_KNOWN = "disk_known_json"
@@ -241,6 +262,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    val lista = listaNoMenu()
+                    if (lista != null) {
+                        if (!binding.drawerLayout.isDrawerOpen(binding.navDrawer)) fecharLista()
+                        else {
+                            if (!lista.voltar()) fecharLista()
+                            return
+                        }
+                    }
                     if (panelShown) {          // 1.º recolhe o painel (consola/terminal)
                         setPanelShown(false)
                         return
@@ -265,21 +294,26 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         )
 
         runLoggedStep("restore_project") {
-            val savedFiles = loadProjectFromPrefs()
+            // Um template aberto vive em memória: não há nada a repor das preferências
+            val templateEmMemoria = currentTemplateId != null
+            val savedFiles = if (templateEmMemoria) null else loadProjectFromPrefs()
             if (savedFiles != null) {
                 setupProject(savedFiles)
                 folders.addAll(readStringSet(KEY_FOLDERS).filter { ProjectPaths.normalize(it) == it })
                 assets.addAll(readStringSet(KEY_ASSETS).filter { ProjectPaths.normalize(it) == it })
                 knownOnDisk = readStringSet(KEY_DISK_KNOWN)
-                currentProjectName = prefs.getString(KEY_PROJECT_NAME, null)
-                currentTemplateId = prefs.getString(KEY_TEMPLATE_ID, null)
-                currentTemplateSnapshot = loadTemplateSnapshotFromPrefs()
-                // Só volta a abrir um ficheiro se o sistema recriou este ecrã
+                currentProjectName = prefs.getString(EstadoEditor.KEY_PROJECT_NAME, null)
+                currentProjectDir = prefs.getString(EstadoEditor.KEY_PROJECT_DIR, null)?.let { File(it) }
+                    ?: currentProjectName?.let { ProjectManager.projectDir(it) }
+                preloadProject()
+                logDebug("Restored project: files=${files.size}, name=$currentProjectName")
+            }
+            // Só volta a abrir um ficheiro se o sistema recriou este ecrã
+            if (savedFiles != null || templateEmMemoria) {
                 val open = savedInstanceState?.getString(STATE_ACTIVE_FILE)
                 activeFileIndex = files.indexOfFirst { it.name == open }
                 files.getOrNull(activeFileIndex)?.let { expandAncestors(it.name) }
-                preloadProject()
-                logDebug("Restored project: files=${files.size}, name=$currentProjectName, template=$currentTemplateId")
+                previewStale = true
             }
         }
 
@@ -308,6 +342,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             applyWorkspaceLayout()
             if (files.getOrNull(activeFileIndex) != null) refreshPreview()
         }
+        runLoggedStep("abrir_pedido") { abrirPedido() }
         logDebug("onViewCreated: completed")
     }
 
@@ -362,8 +397,13 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val assetsCopy = assets.toSet()
         val diskCopy = knownOnDisk.toSet()
         val name = currentProjectName
-        val templateId = currentTemplateId
-        val templateCopy = currentTemplateSnapshot?.map { it.copy() }
+        if (currentTemplateId != null) {
+            // Template: nada fica guardado (nem o projeto anterior)
+            saveExecutor.submit {}.get()
+            EstadoEditor.esquecer(requireContext())
+            return
+        }
+        val dirPath = currentProjectDir?.path
         val task = saveExecutor.submit {
             try {
                 store.edit()
@@ -371,9 +411,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                     .putString(KEY_FOLDERS, stringSetToJson(foldersCopy))
                     .putString(KEY_ASSETS, stringSetToJson(assetsCopy))
                     .putString(KEY_DISK_KNOWN, stringSetToJson(diskCopy))
-                    .putString(KEY_PROJECT_NAME, name)
-                    .putString(KEY_TEMPLATE_ID, templateId)
-                    .putString(KEY_TEMPLATE_SNAPSHOT, templateCopy?.let { filesToJsonString(it) })
+                    .putString(EstadoEditor.KEY_PROJECT_NAME, name)
+                    .putString(EstadoEditor.KEY_PROJECT_DIR, dirPath)
                     .apply()
             } catch (t: Throwable) {
                 logError("saveProjectToPrefs", t)
@@ -385,20 +424,16 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun loadProjectFromPrefs(): List<ProjectFile>? {
         val json = prefs.getString(KEY_FILES, null) ?: return null
         val list = jsonStringToFiles(json) ?: return null
-        if (list.isEmpty() && prefs.getString(KEY_PROJECT_NAME, null) == null) return null
+        if (list.isEmpty() && prefs.getString(EstadoEditor.KEY_PROJECT_NAME, null) == null) return null
         return list
-    }
-
-    private fun loadTemplateSnapshotFromPrefs(): List<ProjectFile>? {
-        val json = prefs.getString(KEY_TEMPLATE_SNAPSHOT, null) ?: return null
-        return jsonStringToFiles(json)
     }
 
     private fun clearSavedProject() {
         saveExecutor.submit {}.get() // uma gravação pendente não pode repor o que vamos apagar
-        prefs.edit().clear().apply()
+        EstadoEditor.esquecer(requireContext())
         currentTemplateId = null
-        currentTemplateSnapshot = null
+        templateName = null
+        templateDir = null
     }
 
     private fun scheduleAutoSave() {
@@ -479,11 +514,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
      */
     private fun preloadProject() {
         val generation = preloadGeneration
-        val name = currentProjectName ?: return
+        val dir = currentProjectDir ?: return
         val pending = files.filter { it.source != null && !it.isLoaded }
         if (pending.isEmpty()) return
         val main = ProjectPaths.pickEntryHtml(files)
-        val pack = File(requireContext().cacheDir, "projects/" + ProjectManager.slugify(name) + ".pack")
+        val pack = File(requireContext().cacheDir, "projects/" + Integer.toHexString(dir.path.hashCode()) + ".pack")
         val all = files.mapNotNull { it.source }
         Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
@@ -507,14 +542,106 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         files.forEach { it.detach() }
     }
 
-    private fun loadTemplate(template: Template) {
-        currentTemplateId = template.id
-        currentTemplateSnapshot = template.files.map { it.copy() }
-        setupProject(template.files.map { it.copy() }, newAssets = assets.toSet(), known = knownOnDisk)
+    /** Executa o pedido com que o ecrã foi aberto (a partir das listas da página inicial). */
+    private fun abrirPedido() {
+        val args = arguments ?: return
+        val projeto = args.getString(ARG_PROJETO)
+        val template = args.getString(ARG_TEMPLATE)
+        args.remove(ARG_PROJETO)
+        args.remove(ARG_TEMPLATE)
+        if (projeto != null) abrirProjeto(File(projeto))
+        if (template != null) {
+            TemplateStore.todos(requireContext()).firstOrNull { it.id == template }?.let { abrirTemplate(it) }
+        }
+    }
+
+    // AnfitriaoLista --------------------------------------------------------------
+
+    override fun abrirProjeto(pasta: File) {
+        fecharLista()
+        ensureStoragePermission { sePodeDescartarTemplate { openProjectFromStorage(pasta) } }
+    }
+
+    override fun abrirTemplate(template: Template) {
+        fecharLista()
+        sePodeDescartarTemplate {
+            TemplateStore.abrir(requireContext(), template) { aberto ->
+                if (!isAdded || _binding == null) return@abrir
+                if (aberto == null) toastError("Não foi possível abrir o template") else loadTemplate(aberto)
+            }
+        }
+    }
+
+    override fun antesDeMudar(pasta: File) {
+        val aberta = currentProjectDir ?: return
+        if (!ProjectFolders.dentroDe(aberta, pasta)) return
+        saveCurrentFile()
+        try { currentProjectName?.let { persistToDisk(it) } } catch (e: Exception) { logError("antesDeMudar", e) }
+        detachFromDisk()
+    }
+
+    override fun pastaMudou(antiga: File, nova: File?) {
+        val aberta = currentProjectDir ?: return
+        if (aberta.path != antiga.path && !aberta.path.startsWith(antiga.path + File.separator)) return
+        if (nova == null) {
+            performCloseProject()
+        } else {
+            val destino = File(nova.path + aberta.path.removePrefix(antiga.path))
+            currentProjectDir = destino
+            currentProjectName = destino.name
+            saveProjectToPrefs()
+        }
+    }
+
+    override fun fecharLista() {
+        if (_binding == null) return
+        listaNoMenu()?.let { childFragmentManager.beginTransaction().remove(it).commitNowAllowingStateLoss() }
+        binding.drawerPanel.visibility = View.GONE
+        binding.drawerMenu.visibility = View.VISIBLE
+    }
+
+    private fun listaNoMenu(): ListaBase? = childFragmentManager.findFragmentById(R.id.drawer_panel) as? ListaBase
+
+    /** Mostra Projetos ou Templates no próprio menu, em vez de um diálogo. */
+    private fun mostrarLista(lista: ListaBase) {
+        hideKeyboard()
+        binding.drawerMenu.visibility = View.GONE
+        binding.drawerPanel.visibility = View.VISIBLE
+        childFragmentManager.beginTransaction().replace(R.id.drawer_panel, lista).commit()
+    }
+
+    private fun sePodeDescartarTemplate(acao: () -> Unit) {
+        if (currentTemplateId == null || !hasUnsavedChanges) {
+            acao()
+            return
+        }
+        AppDialog.builder(requireContext())
+            .setTitle("Template não guardado")
+            .setMessage("As alterações ao template perdem-se. Use Guardar para o transformar num projeto.")
+            .setPositiveButton("Descartar") { _, _ -> hasUnsavedChanges = false; acao() }
+            .setNegativeButton("Ficar", null)
+            .show()
+    }
+
+    private fun loadTemplate(aberto: TemplateAberto) {
+        // Primeiro fica gravado o projeto que estava aberto
+        saveCurrentFile()
+        try { currentProjectName?.let { persistToDisk(it) } } catch (e: Exception) { logError("loadTemplate", e) }
+        terminalProjectDir = null
+        terminalBaseline = null
+
+        currentTemplateId = aberto.template.id
+        templateName = aberto.template.name
+        templateDir = aberto.pasta
+        currentProjectDir = null
+        currentProjectName = null
+        val snap = aberto.snapshot
+        setupProject(snap.files, snap.folders, snap.assets, snap.knownOnDisk)
+        hasUnsavedChanges = false
         refreshTabs()
         loadActiveFileInEditor()
         saveProjectToPrefs()
-        updateResetButtonVisibility()
+        updateHeader()
         binding.drawerLayout.closeDrawers()
     }
 
@@ -544,17 +671,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         hasUnsavedChanges = false
         clearSavedProject()
         currentProjectName = null
-        currentTemplateId = null
-        currentTemplateSnapshot = null
+        currentProjectDir = null
         setupProject(emptyList())
         refreshTabs()
         loadActiveFileInEditor()
-        updateResetButtonVisibility()
-    }
-
-    private fun updateResetButtonVisibility() {
-        binding.navBtnReset.visibility =
-            if (currentTemplateSnapshot != null) View.VISIBLE else View.GONE
+        updateHeader()
     }
 
     private fun showNewProjectDialog() {
@@ -581,17 +702,23 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                     }
                     // Save current project first
                     saveCurrentFile()
-                    val currentName = currentProjectName ?: "projeto-sem-nome"
                     try {
-                        persistToDisk(currentName)
+                        // um template aberto nunca é gravado sozinho
+                        if (currentTemplateId == null) {
+                            val atual = currentProjectName
+                            if (atual != null) persistToDisk(atual)
+                            else if (files.isNotEmpty()) persistToDisk("projeto-sem-nome")
+                        }
                     } catch (e: Exception) {
                         // Ignore save errors for current project
                     }
 
                     // Create new project
                     currentProjectName = name
+                    currentProjectDir = ProjectManager.projectDir(name)
                     currentTemplateId = null
-                    currentTemplateSnapshot = null
+                    templateName = null
+                    templateDir = null
                     val emptyHtml = ProjectFile(
                         name = "index.html",
                         type = FileType.HTML,
@@ -601,7 +728,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                     refreshTabs()
                     loadActiveFileInEditor()
                     saveProjectToPrefs()
-                    updateResetButtonVisibility()
 
                     // Also save new project to storage
                     try {
@@ -610,43 +736,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
 
                     Toast.makeText(requireContext(), "Projeto '$name' criado!", Toast.LENGTH_SHORT).show()
                     binding.drawerLayout.closeDrawers()
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun showProjectsDialog() {
-        ensureStoragePermission {
-            val projects = ProjectManager.listProjects()
-            if (projects.isEmpty()) {
-                Toast.makeText(requireContext(), "Nenhum projeto salvo", Toast.LENGTH_SHORT).show()
-                return@ensureStoragePermission
-            }
-
-            val names = projects.map { it.name }.toTypedArray()
-
-            AppDialog.builder(requireContext())
-                .setTitle("Projetos salvos")
-                .setItems(names) { _, which ->
-                    showProjectOptionsDialog(projects[which])
-                }
-                .setNegativeButton("Fechar", null)
-                .show()
-        }
-    }
-
-    private fun showProjectOptionsDialog(projectDir: File) {
-        val options = arrayOf("Abrir", "Renomear", "Copiar", "Apagar")
-
-        AppDialog.builder(requireContext())
-            .setTitle(projectDir.name)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> openProjectFromStorage(projectDir)
-                    1 -> renameProjectDialog(projectDir)
-                    2 -> copyProjectDialog(projectDir)
-                    3 -> deleteProjectDialog(projectDir)
                 }
             }
             .setNegativeButton("Cancelar", null)
@@ -664,7 +753,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val ctx = requireContext()
 
         // Cópias para a thread de fundo (a UI pode continuar a existir sem partilhar estado)
-        val currentName = currentProjectName
+        val currentDir = currentProjectDir.takeIf { currentProjectName != null }
         val filesCopy = files.map { it.copy() }
         val foldersCopy = folders.toSet()
         val assetsCopy = assets.toSet()
@@ -679,9 +768,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         loading.show()
 
         Thread({
-            if (currentName != null) {
+            if (currentDir != null) {
                 try {
-                    ProjectManager.saveProject(currentName, filesCopy, foldersCopy, assetsCopy, knownCopy)
+                    ProjectManager.saveProject(currentDir, filesCopy, foldersCopy, assetsCopy, knownCopy)
                 } catch (_: Exception) { /* falha a gravar o projeto anterior não impede de abrir o novo */ }
             }
             var snapshot: ProjectSnapshot? = null
@@ -710,14 +799,16 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun applyOpenedProject(projectDir: File, snapshot: ProjectSnapshot?, failed: Boolean) {
         if (snapshot != null) {
             currentProjectName = projectDir.name
+            currentProjectDir = projectDir
             currentTemplateId = null
-            currentTemplateSnapshot = null
+            templateName = null
+            templateDir = null
+            hasUnsavedChanges = false
             setupProject(snapshot.files, snapshot.folders, snapshot.assets, snapshot.knownOnDisk)
             refreshTabs()
             loadActiveFileInEditor()
             saveProjectToPrefs()
             preloadProject()
-            updateResetButtonVisibility()
             Toast.makeText(requireContext(), "Projeto '${projectDir.name}' aberto", Toast.LENGTH_SHORT).show()
             if (snapshot.truncated) {
                 Toast.makeText(requireContext(), "Projeto muito grande: só parte foi carregada (o resto não é tocado)", Toast.LENGTH_LONG).show()
@@ -728,75 +819,6 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
             Toast.makeText(requireContext(), "Projeto vazio ou sem ficheiros de texto editáveis", Toast.LENGTH_SHORT).show()
         }
         binding.drawerLayout.closeDrawers()
-    }
-
-    private fun renameProjectDialog(projectDir: File) {
-        val input = EditText(requireContext()).apply {
-            setText(projectDir.name)
-        }
-        AppDialog.builder(requireContext())
-            .setTitle("Renomear projeto")
-            .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Renomear") { _, _ ->
-                val newName = input.text.toString().trim()
-                if (newName.isNotEmpty()) {
-                    if (currentProjectName == projectDir.name) detachFromDisk()
-                    val result = ProjectManager.renameProject(projectDir, newName)
-                    if (result != null) {
-                        if (currentProjectName == projectDir.name) {
-                            currentProjectName = result.name
-                            saveProjectToPrefs()
-                        }
-                        Toast.makeText(requireContext(), "Renomeado para '${result.name}'", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(requireContext(), "Erro ao renomear", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun copyProjectDialog(projectDir: File) {
-        val input = EditText(requireContext()).apply {
-            setText("${projectDir.name}-copia")
-        }
-        AppDialog.builder(requireContext())
-            .setTitle("Copiar projeto")
-            .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Copiar") { _, _ ->
-                val newName = input.text.toString().trim()
-                if (newName.isNotEmpty()) {
-                    val result = ProjectManager.copyProject(projectDir, newName)
-                    if (result != null) {
-                        Toast.makeText(requireContext(), "Copiado como '${result.name}'", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(requireContext(), "Erro ao copiar", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun deleteProjectDialog(projectDir: File) {
-        AppDialog.builder(requireContext())
-            .setTitle("Apagar projeto")
-            .setMessage("Tem certeza que deseja apagar '${projectDir.name}'? Esta ação não pode ser desfeita.")
-            .setPositiveButton("Apagar") { _, _ ->
-                if (currentProjectName == projectDir.name) detachFromDisk()
-                if (ProjectManager.deleteProject(projectDir)) {
-                    if (currentProjectName == projectDir.name) {
-                        currentProjectName = null
-                        saveProjectToPrefs()
-                    }
-                    Toast.makeText(requireContext(), "Projeto apagado", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(requireContext(), "Erro ao apagar", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
     }
 
     // endregion
@@ -826,79 +848,12 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     }
 
     /**
-     * Resolve uma referência (href/src) contra os ficheiros do projeto.
-     * Ordem: 1) caminho relativo à pasta do HTML; 2) caminho a partir da raiz;
-     * 3) compatibilidade com projetos antigos (listas planas): nome base, só se for único.
-     * URLs externas (CDN) nunca são trocadas por ficheiros locais.
-     */
-    private fun resolveProjectFile(reference: String, candidates: List<ProjectFile>, baseDir: String = ""): ProjectFile? {
-        val ref = reference.substringBefore('?').substringBefore('#').trim()
-        if (ref.isEmpty()) return null
-        if (ref.contains("://") || ref.startsWith("//") || ref.startsWith("data:")) return null
-        for (dir in listOf(baseDir, "")) {
-            val path = ProjectPaths.resolveReference(dir, ref) ?: continue
-            candidates.firstOrNull { it.name.equals(path, ignoreCase = true) }?.let { return it }
-        }
-        val base = ref.substringAfterLast('/')
-        val sameBase = candidates.filter { it.baseName.equals(base, ignoreCase = true) }
-        return if (sameBase.size == 1) sameBase[0] else null
-    }
-
-    /** HTML único com CSS/JS inline: usado só para copiar/exportar. O preview serve os ficheiros reais. */
-    private fun buildInlineHtml(): String {
-        val htmlFile = ProjectPaths.pickEntryHtml(files) ?: return ""
-        val baseDir = ProjectPaths.parent(htmlFile.name)
-        val cssFiles = files.filter { it.type == FileType.CSS }
-        val jsFiles = files.filter { it.type == FileType.JS }
-
-        var doc = htmlFile.content
-        val resolved = mutableSetOf<String>()
-
-        // <link ... rel="stylesheet" ... href="..."> -> <style> (tags icon/manifest permanecem)
-        doc = doc.replace(Regex("""<link\b[^>]*>""")) { m ->
-            val tag = m.value
-            val rel = Regex("""rel\s*=\s*["']?([^"'\s>]+)""").find(tag)?.groupValues?.get(1)?.lowercase()
-            if (rel == null || !rel.contains("stylesheet")) return@replace tag
-            val href = Regex("""href\s*=\s*["']([^"']+)["']""").find(tag)?.groupValues?.get(1)
-                ?: return@replace tag
-            val file = resolveProjectFile(href, cssFiles, baseDir) ?: return@replace tag
-            resolved.add(file.name)
-            "<style>\n${file.content}\n</style>"
-        }
-
-        // <script ... src="..." ...>...</script> -> <script>inline</script>
-        doc = doc.replace(Regex("""<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*</script\s*>""")) { m ->
-            val file = resolveProjectFile(m.groupValues[1], jsFiles, baseDir) ?: return@replace m.value
-            val typeAttr = Regex("""type\s*=\s*["']([^"']+)["']""").find(m.value)?.groupValues?.get(1)
-            if (typeAttr != null && !typeAttr.contains("javascript")) return@replace m.value
-            resolved.add(file.name)
-            "<script>\n${file.content}\n</script>"
-        }
-
-        // Ficheiros CSS/JS sem referência no HTML: injetar no fim da cabeça/corpo
-        for (cssFile in cssFiles) {
-            if (cssFile.name !in resolved) {
-                val insertPoint = if (doc.contains("</head>")) "</head>" else "</body>"
-                doc = doc.replace(insertPoint, "<style>${cssFile.content}</style>$insertPoint")
-            }
-        }
-        for (jsFile in jsFiles) {
-            if (jsFile.name !in resolved) {
-                val insertPoint = if (doc.contains("</body>")) "</body>" else "</html>"
-                doc = doc.replace(insertPoint, "<script>${jsFile.content}</script>$insertPoint")
-            }
-        }
-
-        return doc
-    }
-
-    /**
      * Publica o estado actual do projeto para o servidor do preview.
      * Os textos são copiados (strings imutáveis), por isso o WebView pode lê-los noutra thread.
      */
     private fun publishPreviewSession(): PreviewSession {
-        val key = currentProjectName
-        val dir = key?.let { ProjectManager.projectDir(it) }?.takeIf { it.isDirectory }
+        val key = currentProjectName ?: currentTemplateId
+        val dir = (currentProjectDir ?: templateDir)?.takeIf { it.isDirectory }
         val previewFiles = files.map { it to it.content }
             .filterNot { (file, _) -> file.loadFailed }
             .map { (file, text) -> PreviewFile(file.name, text) }
@@ -1262,7 +1217,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         val key: String
         val home: File
         if (name != null && dir != null) {
-            key = "projeto:" + ProjectManager.slugify(name)
+            key = "projeto:" + dir.path
             home = dir
             terminalProjectDir = dir
             terminalBaseline = files.associate { it.name to it.content }
@@ -2497,7 +2452,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     private fun updateHeader() {
         val b = _binding ?: return
         val file = files.getOrNull(activeFileIndex)
-        val projectLabel = currentProjectName ?: "Projeto sem nome"
+        val projectLabel = currentProjectName ?: templateName?.let { "Template: $it" } ?: "Projeto sem nome"
         b.tvProjectName.text = projectLabel
         b.tvActiveFile.text = file?.name.orEmpty()
         b.tvActiveFile.visibility = if (file == null) View.GONE else View.VISIBLE
@@ -2614,8 +2569,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
     /** Grava o projeto em disco sem nunca apagar o que a app não conhecia. */
     private fun persistToDisk(name: String): File {
         syncFromTerminal(blocking = true) // alterações do shell por fundir não podem ser sobrepostas
-        val known: Set<String> = if (name == currentProjectName) knownOnDisk else emptySet<String>()
-        val outcome = ProjectManager.saveProject(name, files.toList(), folders.toSet(), assets.toSet(), known)
+        val aberto = name == currentProjectName
+        val known: Set<String> = if (aberto) knownOnDisk else emptySet<String>()
+        val destino = currentProjectDir.takeIf { aberto } ?: ProjectManager.projectDir(name)
+        val outcome = ProjectManager.saveProject(destino, files.toList(), folders.toSet(), assets.toSet(), known)
         knownOnDisk = outcome.knownOnDisk
         return outcome.dir
     }
@@ -2936,12 +2893,16 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
 
         binding.navBtnProjects.setOnClickListener {
-            showProjectsDialog()
+            mostrarLista(ProjetosFragment())
         }
 
         // File management
         binding.navBtnTemplates.setOnClickListener {
-            showTemplateDialog()
+            mostrarLista(TemplatesFragment())
+        }
+        listaNoMenu()?.let {
+            binding.drawerMenu.visibility = View.GONE
+            binding.drawerPanel.visibility = View.VISIBLE
         }
 
 
@@ -2966,37 +2927,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
         binding.tvFontSize.text = (binding.editCode.textSize / resources.displayMetrics.scaledDensity).toInt().toString()
 
-        binding.navBtnCopyHtml.setOnClickListener {
-            val clip = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clip.setPrimaryClip(ClipData.newPlainText("html", buildInlineHtml()))
-            Toast.makeText(requireContext(), "HTML copiado!", Toast.LENGTH_SHORT).show()
-            binding.drawerLayout.closeDrawers()
-        }
-
         binding.navBtnDownload.setOnClickListener {
             downloadZip()
             binding.drawerLayout.closeDrawers()
-        }
-
-        updateResetButtonVisibility()
-        binding.navBtnReset.setOnClickListener {
-            val snapshot = currentTemplateSnapshot
-            if (snapshot == null) {
-                Toast.makeText(requireContext(), "Este projeto não é um template", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            AppDialog.builder(requireContext())
-                .setTitle("Resetar projeto")
-                .setMessage("Todas as alterações feitas neste template serão perdidas e o projeto voltará ao estado original. Deseja continuar?")
-                .setPositiveButton("Resetar") { _, _ ->
-                    setupProject(snapshot.map { it.copy() }, newAssets = assets.toSet(), known = knownOnDisk)
-                    refreshTabs()
-                    loadActiveFileInEditor()
-                    saveProjectToPrefs()
-                    binding.drawerLayout.closeDrawers()
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
         }
 
         binding.navBtnCloseProject.setOnClickListener {
@@ -3005,57 +2938,61 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
         }
     }
 
-    private fun showTemplateDialog() {
-        val remote = ao.julogic.codestudio.update.RemoteTemplatesStore.load(requireContext())
-        val templates = Templates.getAll() + remote
-        val names = templates.mapIndexed { index, template ->
-            val suffix = if (template.remote) " (remoto)" else ""
-            "${index + 1}. ${template.name}$suffix"
-        }.toTypedArray()
-        AppDialog.builder(requireContext())
-            .setTitle("Escolha um template")
-            .setItems(names) { _, which ->
-                loadTemplate(templates[which])
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
     // endregion
 
     // region — Download
 
+    /** O utilizador escolhe onde guardar, no seletor do Android. */
     private fun downloadZip() {
-        try {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val projectSlug = currentProjectName?.let { ProjectManager.slugify(it) } ?: "project"
-            val zipFile = File(downloadsDir, "$projectSlug.zip")
-            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
-                for (folder in folders) {
-                    zos.putNextEntry(ZipEntry("$folder/"))
-                    zos.closeEntry()
-                }
-                for (file in files) {
-                    zos.putNextEntry(ZipEntry(file.name))
-                    zos.write(file.content.toByteArray())
-                    zos.closeEntry()
-                }
-                // Assets (imagens, etc.) vêm do disco, se o projeto já foi guardado
-                val diskDir = currentProjectName?.let { ProjectManager.projectDir(it) }
-                for (path in assets) {
-                    val src = diskDir?.let { File(it, path) }
-                    if (src != null && src.isFile) {
-                        zos.putNextEntry(ZipEntry(path))
-                        src.inputStream().use { it.copyTo(zos) }
+        saveCurrentFile()
+        if (files.isEmpty()) {
+            Toast.makeText(requireContext(), "Ainda não há nada para guardar", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val nome = currentProjectName ?: templateName ?: "projeto"
+        criarZip.launch(ProjectManager.slugify(nome) + ".zip")
+    }
+
+    private fun escreverZip(destino: Uri) {
+        saveCurrentFile()
+        val ctx = requireContext().applicationContext
+        val textos = files.map { it.name to it.content }
+        val pastas = folders.toList()
+        val extras = assets.toList()
+        val origem = currentProjectDir ?: templateDir
+        Thread({
+            val erro = try {
+                val saida = ctx.contentResolver.openOutputStream(destino, "wt") ?: throw IOException("sem acesso")
+                ZipOutputStream(saida).use { zos ->
+                    for (folder in pastas) {
+                        zos.putNextEntry(ZipEntry("$folder/"))
                         zos.closeEntry()
                     }
+                    for ((nome, texto) in textos) {
+                        zos.putNextEntry(ZipEntry(nome))
+                        zos.write(texto.toByteArray())
+                        zos.closeEntry()
+                    }
+                    // Assets (imagens, etc.) vêm do disco
+                    for (path in extras) {
+                        val src = origem?.let { File(it, path) }
+                        if (src != null && src.isFile) {
+                            zos.putNextEntry(ZipEntry(path))
+                            src.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
+                    }
                 }
+                null
+            } catch (e: Exception) {
+                logError("escreverZip", e)
+                e.message ?: "erro"
             }
-            Toast.makeText(requireContext(), "Salvo em Downloads/$projectSlug.zip", Toast.LENGTH_LONG).show()
-            hasUnsavedChanges = false
-        } catch (e: Exception) {
-            Toast.makeText(requireContext(), "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+            activity?.runOnUiThread {
+                val texto = if (erro == null) "ZIP guardado" else "Erro ao guardar: $erro"
+                Toast.makeText(ctx, texto, Toast.LENGTH_LONG).show()
+            }
+        }, "exportar-zip").start()
     }
 
     private fun saveProjectToStorageAction() {
@@ -3097,7 +3034,18 @@ class EditorFragment : Fragment(), AnfitriaoTerminal {
                         return@ensureStoragePermission
                     }
                     try {
-                        val dir = persistToDisk(name)
+                        // Template: os ficheiros que a app não edita (imagens) vão com o projeto
+                        val destino = ProjectManager.projectDir(name)
+                        templateDir?.let { ProjectFolders.copiarConteudo(it, destino) }
+                        val outcome = ProjectManager.saveProject(
+                            destino, files.toList(), folders.toSet(), assets.toSet(), knownOnDisk
+                        )
+                        knownOnDisk = outcome.knownOnDisk
+                        val dir = outcome.dir
+                        currentProjectDir = destino
+                        currentTemplateId = null
+                        templateName = null
+                        templateDir = null
                         currentProjectName = name
                         saveProjectToPrefs()
                         hasUnsavedChanges = false

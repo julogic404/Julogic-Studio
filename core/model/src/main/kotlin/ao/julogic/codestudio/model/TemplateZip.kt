@@ -1,0 +1,81 @@
+package ao.julogic.codestudio.model
+
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+/**
+ * Extração segura de um template em ZIP.
+ *
+ * Resultado em [destino]: `conteudo/` (ficheiros do projeto) e, se o ZIP trouxer
+ * `thumbnail.*` ou `miniatura.*` na raiz, o ficheiro `miniatura`.
+ */
+object TemplateZip {
+    const val MAX_ENTRADAS = 2000
+    const val MAX_TOTAL_BYTES = 60L * 1024 * 1024
+
+    private val MINIATURAS = setOf("thumbnail", "miniatura")
+    private val IMAGENS = setOf("png", "jpg", "jpeg", "webp")
+
+    fun sha256(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                md.update(buffer, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Lança IOException se o ZIP for inseguro, demasiado grande ou não tiver ficheiros. */
+    fun extrair(zip: File, destino: File, maxTotal: Long = MAX_TOTAL_BYTES) {
+        val conteudo = File(destino, "conteudo")
+        if (!conteudo.mkdirs() && !conteudo.isDirectory) throw IOException("Não foi possível criar a pasta")
+        ZipFile(zip).use { z ->
+            val entradas = z.entries().toList().filter { !it.isDirectory && !ignorar(it.name) }
+            if (entradas.isEmpty()) throw IOException("ZIP vazio")
+            if (entradas.size > MAX_ENTRADAS) throw IOException("ZIP com ficheiros a mais")
+
+            // ZIP com tudo dentro de uma única pasta: essa pasta é retirada
+            val primeira = entradas.first().name.substringBefore('/', "")
+            val comum = if (primeira.isNotEmpty() && entradas.all { it.name.startsWith("$primeira/") }) {
+                "$primeira/"
+            } else ""
+
+            var total = 0L
+            var ficheiros = 0
+            for (entrada in entradas) {
+                val caminho = ProjectPaths.normalize(entrada.name.removePrefix(comum))
+                if (caminho == null || entrada.name.startsWith("/")) {
+                    throw IOException("Caminho inválido no ZIP: ${entrada.name}")
+                }
+                val miniatura = !caminho.contains('/') &&
+                    caminho.substringBeforeLast('.').lowercase() in MINIATURAS &&
+                    caminho.substringAfterLast('.', "").lowercase() in IMAGENS
+                val alvo = if (miniatura) File(destino, "miniatura") else File(conteudo, caminho)
+                alvo.parentFile?.mkdirs()
+                z.getInputStream(entrada).use { input ->
+                    alvo.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n // conta o que sai de facto, não o tamanho declarado
+                            if (total > maxTotal) throw IOException("ZIP demasiado grande")
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                }
+                if (!miniatura) ficheiros++
+            }
+            if (ficheiros == 0) throw IOException("ZIP sem ficheiros de projeto")
+        }
+    }
+
+    private fun ignorar(nome: String) =
+        nome.startsWith("__MACOSX/") || nome.substringAfterLast('/') == ".DS_Store"
+}

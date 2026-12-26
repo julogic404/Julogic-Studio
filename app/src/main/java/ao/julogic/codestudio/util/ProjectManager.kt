@@ -36,13 +36,12 @@ object ProjectManager {
      * Lança IOException se algo for inválido (nesse caso nada foi apagado).
      */
     fun saveProject(
-        projectName: String,
+        dir: File,
         files: List<ProjectFile>,
         folders: Set<String>,
         assets: Set<String>,
         knownOnDisk: Set<String>
     ): SaveOutcome {
-        val dir = projectDir(projectName)
         val result = ProjectStorage.save(dir, files, folders, assets, knownOnDisk)
         return SaveOutcome(dir, result.knownOnDisk)
     }
@@ -51,32 +50,5 @@ object ProjectManager {
     fun loadSnapshot(projectDir: File, lazy: Boolean = false): ProjectSnapshot? {
         val snapshot = ProjectStorage.scan(projectDir, lazy) ?: return null
         return if (snapshot.files.isNotEmpty()) snapshot else null
-    }
-
-    fun listProjects(): List<File> {
-        val root = getProjectsRoot()
-        return root.listFiles()
-            ?.filter { it.isDirectory }
-            ?.sortedByDescending { it.lastModified() }
-            ?: emptyList()
-    }
-
-    fun deleteProject(projectDir: File): Boolean {
-        return projectDir.deleteRecursively()
-    }
-
-    fun renameProject(projectDir: File, newName: String): File? {
-        val newDir = File(projectDir.parentFile, slugify(newName))
-        return if (projectDir.renameTo(newDir)) newDir else null
-    }
-
-    fun copyProject(projectDir: File, newName: String): File? {
-        val newDir = File(projectDir.parentFile, slugify(newName))
-        return try {
-            projectDir.copyRecursively(newDir, overwrite = false)
-            newDir
-        } catch (e: Exception) {
-            null
-        }
     }
 }

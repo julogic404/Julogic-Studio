@@ -165,7 +165,9 @@ object UpdateService {
                 for (i in 0 until arr.length()) {
                     val t = arr.optJSONObject(i)
                         ?: throw InvalidResponseException("template #$i inválido")
-                    if (t.optString("name").isBlank() || (t.optJSONArray("files")?.length() ?: 0) == 0) {
+                    val temZip = t.optString("zip").isNotBlank() && t.optString("sha256").length == 64 &&
+                        t.optString("id").isNotBlank()
+                    if (t.optString("name").isBlank() || (!temZip && (t.optJSONArray("files")?.length() ?: 0) == 0)) {
                         throw InvalidResponseException("template #$i incompleto")
                     }
                     list += Template.fromJson(t, remote = true)
@@ -277,6 +279,7 @@ object RemoteTemplatesStore {
 
     fun clear(context: Context) {
         File(context.filesDir, FILE).delete()
+        TemplateStore.limparCache(context)
         context.getSharedPreferences("codestudio_updates", Context.MODE_PRIVATE)
             .edit().remove("templates_version").apply()
     }

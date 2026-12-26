@@ -1000,13 +1000,18 @@
     </LinearLayout>
 
     <!-- ═════════════ GAVETA: PAINEL DO PROJECTO ═════════════ -->
-    <ScrollView
+    <FrameLayout
         android:id="@+id/nav_drawer"
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@color/editor_header"
         android:fitsSystemWindows="true">
+
+    <ScrollView
+        android:id="@+id/drawer_menu"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -1247,19 +1252,9 @@
             <!-- AÇÕES -->
             <TextView style="@style/DrawerSection" android:text="AÇÕES" />
 
-            <LinearLayout android:id="@+id/nav_btn_copy_html" style="@style/DrawerItem">
-                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_copy" app:tint="@color/text_muted" />
-                <TextView style="@style/DrawerItemLabel" android:text="Copiar HTML" />
-            </LinearLayout>
-
             <LinearLayout android:id="@+id/nav_btn_download" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_download" app:tint="@color/text_muted" />
                 <TextView style="@style/DrawerItemLabel" android:text="Guardar ZIP" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/nav_btn_reset" style="@style/DrawerItem">
-                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_reset" app:tint="@color/destructive" />
-                <TextView style="@style/DrawerItemLabel" android:text="Repor projeto" android:textColor="@color/destructive" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_close_project" style="@style/DrawerItem">
@@ -1297,4 +1292,12 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
+
+        <!-- Projetos / Templates, no lugar do menu -->
+        <FrameLayout
+            android:id="@+id/drawer_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+    </FrameLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

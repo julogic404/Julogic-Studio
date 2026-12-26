@@ -8,7 +8,10 @@ data class Template(
     val description: String,
     val icon: String,
     val files: List<ProjectFile>,
-    val remote: Boolean = false
+    val remote: Boolean = false,
+    /** Endereço do ZIP (absoluto ou relativo ao catálogo); null = ficheiros dentro do próprio JSON. */
+    val zip: String? = null,
+    val sha256: String? = null
 ) {
     companion object {
         /**
@@ -36,7 +39,9 @@ data class Template(
                 description = obj.optString("description", ""),
                 icon = obj.optString("icon", "📦"),
                 files = files,
-                remote = remote
+                remote = remote,
+                zip = obj.optString("zip").ifBlank { null },
+                sha256 = obj.optString("sha256").ifBlank { null }?.lowercase()
             )
         }
     }

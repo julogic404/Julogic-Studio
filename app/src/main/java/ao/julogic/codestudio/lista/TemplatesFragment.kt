@@ -1,0 +1,77 @@
+package ao.julogic.codestudio.lista
+
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.view.View
+import android.widget.ImageView
+import android.widget.Toast
+import ao.julogic.codestudio.EditorFragment
+import ao.julogic.codestudio.R
+import ao.julogic.codestudio.model.Template
+import ao.julogic.codestudio.update.TemplateStore
+import ao.julogic.codestudio.util.AppDialog
+import java.io.File
+
+class TemplatesFragment : ListaBase() {
+
+    private var aDescarregar = false
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        binding.listaTitulo.text = "Templates"
+        atualizar()
+    }
+
+    private fun atualizar() {
+        val ctx = requireContext()
+        mostrar(TemplateStore.todos(ctx).map { t ->
+            val detalhe = when {
+                t.zip != null && !TemplateStore.descarregado(ctx, t) -> "${t.description} · por descarregar"
+                else -> t.description
+            }
+            Linha(t.name, detalhe, { miniatura(it, t) }, { escolher(t) })
+        })
+    }
+
+    /** Miniatura em cache; sem ela, o ícone da app. */
+    private fun miniatura(vista: ImageView, t: Template) {
+        val ficheiro = TemplateStore.miniatura(vista.context, t)
+        val imagem = ficheiro?.let { decodificar(it) }
+        if (imagem != null) vista.setImageBitmap(imagem) else vista.setImageResource(R.mipmap.ic_launcher)
+    }
+
+    private fun decodificar(ficheiro: File): android.graphics.Bitmap? {
+        val medidas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(ficheiro.path, medidas)
+        var amostra = 1
+        while (maxOf(medidas.outWidth, medidas.outHeight) / amostra > 192) amostra *= 2
+        return BitmapFactory.decodeFile(ficheiro.path, BitmapFactory.Options().apply { inSampleSize = amostra })
+    }
+
+    private fun escolher(t: Template) {
+        if (aDescarregar) return
+        val ctx = requireContext()
+        aDescarregar = true
+        val espera = if (TemplateStore.descarregado(ctx, t)) null
+        else AppDialog.loading(ctx, "A descarregar", t.name).also { it.show() }
+        TemplateStore.abrir(ctx, t) { aberto ->
+            aDescarregar = false
+            if (espera?.isShowing == true) espera.dismiss()
+            if (!vivo) return@abrir
+            atualizar() // a miniatura acabada de chegar
+            if (aberto == null) {
+                Toast.makeText(requireContext(), "Não foi possível obter o template. Verifique a ligação.", Toast.LENGTH_LONG).show()
+                return@abrir
+            }
+            val dono = anfitriao
+            if (dono != null) {
+                dono.abrirTemplate(t)
+            } else if (!parentFragmentManager.isStateSaved) {
+                parentFragmentManager.beginTransaction()
+                    .replace(R.id.fragment_container, EditorFragment.comTemplate(t.id))
+                    .addToBackStack(null)
+                    .commit()
+            }
+        }
+    }
+}
