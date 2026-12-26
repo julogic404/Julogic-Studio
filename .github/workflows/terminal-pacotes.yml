@@ -22,6 +22,10 @@ on:
       ref_termux:
         description: Ramo, tag ou commit do termux-packages
         default: master
+      recompilar:
+        description: Recompilar mesmo que exista uma compilação em cache
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -41,8 +45,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Procurar compilação em cache
+        id: cache
+        if: ${{ !inputs.recompilar }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/saida
+          key: terminal-${{ inputs.arquitetura }}-${{ inputs.pacote }}-${{ inputs.extras }}-${{ inputs.ref_termux }}-${{ github.run_id }}
+          restore-keys: terminal-${{ inputs.arquitetura }}-${{ inputs.pacote }}-${{ inputs.extras }}-${{ inputs.ref_termux }}-
+
       # A compilação a partir do código-fonte ocupa dezenas de GB. O NDK do runner é preciso no fim.
       - name: Libertar espaço
+        if: steps.cache.outputs.cache-matched-key == ''
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; exec > >(tee "$RUNNER_TEMP/logs/0-espaco.log") 2>&1
           df -h / /mnt
@@ -66,25 +80,44 @@ jobs:
           docker info --format 'Dados do Docker: {{.DockerRootDir}}'
           df -h / /mnt
 
+      - name: Endereço do repositório apt
+        run: |
+          dono=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')
+          echo "URL_REPO=https://$dono.github.io/${GITHUB_REPOSITORY#*/}" >> "$GITHUB_ENV"
+
       - name: Preparar o termux-packages para o nosso pacote
+        if: steps.cache.outputs.cache-matched-key == ''
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; exec > >(tee "$RUNNER_TEMP/logs/1-preparar.log") 2>&1
           set -euo pipefail
           [[ "$PACOTE" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]] || { echo "::error::applicationId inválido"; exit 1; }
-          dono=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')
-          echo "URL_REPO=https://$dono.github.io/${GITHUB_REPOSITORY#*/}" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/saida"
           git clone https://github.com/termux/termux-packages "$RUNNER_TEMP/tp"
           cd "$RUNNER_TEMP/tp"
           git checkout "$REF"
           sed -i "s|^TERMUX_APP__PACKAGE_NAME=.*|TERMUX_APP__PACKAGE_NAME=\"$PACOTE\"|" scripts/properties.sh
           grep -q "^TERMUX_APP__PACKAGE_NAME=\"$PACOTE\"" scripts/properties.sh
+          # O AppArmor do contentor só permite escrever em output/
+          sed -i 's|"$TERMUX_PACKAGES_DIRECTORY/"$|"$TERMUX_PACKAGES_DIRECTORY/output/"|' scripts/build-bootstraps.sh
+          grep -q '"$TERMUX_PACKAGES_DIRECTORY/output/"$' scripts/build-bootstraps.sh
 
       - name: Compilar (a partir do código-fonte)
         timeout-minutes: 320
+        if: steps.cache.outputs.cache-matched-key == ''
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; exec > >(tee "$RUNNER_TEMP/logs/2-compilar.log") 2>&1
           cd "$RUNNER_TEMP/tp"
           ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures "$ARCH" --add "$EXTRAS"
+          # O script do Termux termina "com sucesso" mesmo se o zip não sair: confirmar
+          test -s "output/bootstrap-$ARCH.zip" || { echo "::error::bootstrap-$ARCH.zip não foi gerado"; exit 1; }
+          cp output/bootstrap-"$ARCH".zip output/*.deb "$RUNNER_TEMP/saida/"
+
+      - name: Guardar a compilação em cache
+        if: steps.cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/saida
+          key: terminal-${{ inputs.arquitetura }}-${{ inputs.pacote }}-${{ inputs.extras }}-${{ inputs.ref_termux }}-${{ github.run_id }}
 
       - name: Criar libtermux-bootstrap.so
         run: |
@@ -94,7 +127,7 @@ jobs:
             aarch64) abi=arm64-v8a;   cc=aarch64-linux-android24-clang ;;
             arm)     abi=armeabi-v7a; cc=armv7a-linux-androideabi24-clang ;;
           esac
-          cp "$RUNNER_TEMP/tp/bootstrap-$ARCH.zip" tools/terminal/bootstrap.zip
+          cp "$RUNNER_TEMP/saida/bootstrap-$ARCH.zip" tools/terminal/bootstrap.zip
           dir="app/src/main/jniLibs/$abi"; mkdir -p "$dir"
           "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/$cc" \
             -shared -fPIC -Os -s -Wl,-z,max-page-size=16384 -Wa,-I,tools/terminal -I tools/terminal \
@@ -111,7 +144,7 @@ jobs:
           name: terminal-${{ inputs.arquitetura }}
           path: |
             app/src/main/jniLibs/**/libtermux-bootstrap.so
-            ${{ runner.temp }}/tp/output/*.deb
+            ${{ runner.temp }}/saida/
 
       - name: Configurar Git em nome de quem executou
         env:
@@ -134,7 +167,7 @@ jobs:
             git -C "$site" checkout --orphan gh-pages
             git -C "$site" rm -rfq .
           fi
-          bash tools/terminal/publicar_repo.sh "$RUNNER_TEMP/tp/output" "$site"
+          bash tools/terminal/publicar_repo.sh "$RUNNER_TEMP/saida" "$site"
           git -C "$site" add -A
           git -C "$site" diff --cached --quiet || git -C "$site" commit -qm "Pacotes $ARCH"
           git -C "$site" push origin HEAD:gh-pages
