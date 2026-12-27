@@ -24,4 +24,5 @@
     <string name="jlt_copiado">Ligação copiada</string>
     <string name="jlt_a_instalar">A preparar o ambiente do terminal…</string>
     <string name="jlt_instalacao_falhou">Falha ao preparar o ambiente: %1$s</string>
+    <string name="jlt_requer_android7">O terminal requer Android 7.0 ou superior.</string>
 </resources>

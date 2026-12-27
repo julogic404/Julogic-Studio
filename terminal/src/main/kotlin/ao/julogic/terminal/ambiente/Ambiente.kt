@@ -6,13 +6,12 @@ import android.os.Looper
 import android.system.Os
 import android.util.Log
 import ao.julogic.terminal.R
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.zip.ZipInputStream
 
 /**
  * Ambiente nativo (prefixo `usr` com bash, apt e pkg), sem distribuição Linux nem PRoot.
- * Os binários são compilados para o caminho desta app: ver o workflow `terminal-pacotes.yml`.
+ * Os binários são compilados para o caminho desta app: ver o workflow `build-terminal.yml`, no repositório julogic-terminal.
  */
 internal object Ambiente {
 
@@ -82,7 +81,7 @@ internal object Ambiente {
             return f
         }
 
-        ZipInputStream(ByteArrayInputStream(Bootstrap.zip())).use { zip ->
+        ZipInputStream(Bootstrap.abrir()).use { zip ->
             while (true) {
                 val entrada = zip.nextEntry ?: break
                 val nome = entrada.name

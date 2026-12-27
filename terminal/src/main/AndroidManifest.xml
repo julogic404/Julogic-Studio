@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application>
+        <activity
+            android:name="ao.julogic.terminal.ui.TerminalActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
         <service
             android:name="ao.julogic.terminal.servico.ServicoTerminal"
             android:exported="false"
