@@ -8,7 +8,7 @@ on:
 
 env:
   # ───────── PERSONALIZE AQUI ─────────
-  TERMINAL_REPO: julogic404/Terminal-julogic404 # o repositório do terminal (ou o seu fork)
+  TERMINAL_REPO: julogic404/Terminal-Julogic404 # o repositório do terminal (ou o seu fork)
   TERMINAL_REF: main
   MODULO_APP: app                            # pasta do módulo da aplicação
   APPLICATION_ID: ""                         # vazio = lido do build.gradle da app
