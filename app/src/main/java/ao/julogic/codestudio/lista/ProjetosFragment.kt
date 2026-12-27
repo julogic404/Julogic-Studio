@@ -101,7 +101,7 @@ class ProjetosFragment : ListaBase() {
 
         val linhas = ArrayList<Linha>()
         if (atual.canonicalPath != armazenamento.canonicalPath) {
-            linhas += Linha("..", "Pasta acima", { it.setImageResource(R.drawable.ic_chevron_up) }, { voltar() })
+            linhas += Linha("..", "Pasta acima", { it.setImageResource(R.drawable.ic_chevron_up) }, { atual.parentFile?.let { ir(it) } })
         }
         if (atual.canonicalPath != projetos.canonicalPath) {
             linhas += Linha("JulogicStudio", "Os meus projetos",

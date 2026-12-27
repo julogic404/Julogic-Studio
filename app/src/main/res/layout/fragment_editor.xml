@@ -115,6 +115,16 @@
                 android:visibility="gone" />
 
             <ImageButton
+                android:id="@+id/btn_fullscreen"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_eye"
+                android:contentDescription="Executar em ecrã inteiro"
+                android:padding="8dp"
+                app:tint="@color/primary" />
+
+            <ImageButton
                 android:id="@+id/btn_run"
                 android:layout_width="52dp"
                 android:layout_height="34dp"
@@ -122,7 +132,7 @@
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_run_button"
                 android:src="@drawable/ic_play"
-                android:contentDescription="Executar em ecrã inteiro"
+                android:contentDescription="Compilar APK"
                 android:scaleType="fitCenter"
                 app:tint="@color/on_primary"
                 android:padding="7dp" />

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingTop="8dp">
+
+        <TextView style="@style/JlRotulo" android:text="Nome da app" />
+        <EditText
+            android:id="@+id/apk_nome"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Nome da app"
+            android:importantForAutofill="no"
+            android:inputType="textCapWords"
+            android:textColor="@color/text_foreground"
+            android:textSize="14sp" />
+        <TextView style="@style/JlRotulo" android:text="Pacote" />
+        <EditText
+            android:id="@+id/apk_pacote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Pacote"
+            android:importantForAutofill="no"
+            android:inputType="textNoSuggestions"
+            android:textColor="@color/text_foreground"
+            android:textSize="14sp" />
+        <TextView style="@style/JlRotulo" android:text="Versão" />
+        <EditText
+            android:id="@+id/apk_versao"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Versão"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:textColor="@color/text_foreground"
+            android:textSize="14sp" />
+        <TextView style="@style/JlRotulo" android:text="Código da versão" />
+        <EditText
+            android:id="@+id/apk_codigo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Código da versão"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:textColor="@color/text_foreground"
+            android:textSize="14sp" />
+        <TextView style="@style/JlRotulo" android:text="Android mínimo" />
+        <Spinner
+            android:id="@+id/apk_min"
+            android:layout_width="match_parent"
+            android:layout_height="44dp" />
+        <TextView style="@style/JlRotulo" android:text="Android alvo" />
+        <Spinner
+            android:id="@+id/apk_alvo"
+            android:layout_width="match_parent"
+            android:layout_height="44dp" />
+        <TextView style="@style/JlRotulo" android:text="Orientação" />
+        <Spinner
+            android:id="@+id/apk_orientacao"
+            android:layout_width="match_parent"
+            android:layout_height="44dp" />
+        <CheckBox
+            android:id="@+id/apk_inteiro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ecrã inteiro"
+            android:textColor="@color/text_foreground" />
+        <CheckBox
+            android:id="@+id/apk_ligado"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Manter o ecrã ligado"
+            android:textColor="@color/text_foreground" />
+        <TextView style="@style/JlRotulo" android:text="Permissões" />
+        <CheckBox
+            android:id="@+id/perm_internet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Internet"
+            android:textColor="@color/text_foreground" />
+        <CheckBox
+            android:id="@+id/perm_rede"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Estado da rede"
+            android:textColor="@color/text_foreground" />
+        <CheckBox
+            android:id="@+id/perm_camara"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Câmara"
+            android:textColor="@color/text_foreground" />
+        <CheckBox
+            android:id="@+id/perm_microfone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Microfone"
+            android:textColor="@color/text_foreground" />
+        <CheckBox
+            android:id="@+id/perm_local"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Localização"
+            android:textColor="@color/text_foreground" />
+        <CheckBox
+            android:id="@+id/perm_vibrar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Vibração"
+            android:textColor="@color/text_foreground" />
+        <TextView
+            android:id="@+id/apk_icone"
+            style="@style/JlRotulo"
+            android:layout_marginTop="12dp" />
+        <TextView style="@style/JlRotulo" android:text="Chave de assinatura: exporte-a para poder atualizar as apps depois de reinstalar o JuLogic Studio." />
+        <Button
+            android:id="@+id/apk_exportar"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Exportar chave" />
+        <Button
+            android:id="@+id/apk_importar"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Importar chave" />
+    </LinearLayout>
+</ScrollView>

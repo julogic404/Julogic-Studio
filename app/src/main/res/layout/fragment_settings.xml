@@ -342,15 +342,6 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_foreground"
                 android:paddingVertical="12dp" />
-
-            <TextView
-                android:id="@+id/tv_version_info"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="32dp"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

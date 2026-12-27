@@ -28,7 +28,6 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.AdapterView
@@ -45,6 +44,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import ao.julogic.codestudio.adapter.ConsoleAdapter
+import ao.julogic.codestudio.apk.CompilarApk
 import ao.julogic.codestudio.adapter.FileTabAdapter
 import ao.julogic.codestudio.model.SuggestionItem
 
@@ -79,6 +79,7 @@ import ao.julogic.codestudio.util.AppDialog
 import ao.julogic.codestudio.util.FileIcons
 import ao.julogic.codestudio.preview.PreviewSession
 import ao.julogic.codestudio.preview.PreviewWebViewClient
+import ao.julogic.codestudio.preview.TelaCheiaChrome
 import ao.julogic.codestudio.preview.SiteData
 import ao.julogic.codestudio.model.Template
 import ao.julogic.codestudio.model.ProjectFolders
@@ -122,6 +123,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     private val expandedFolders = mutableSetOf<String>() // pastas expandidas no explorador
     private var autoRun = true
     private var hasUnsavedChanges = false
+    private var telaCheia: TelaCheiaChrome? = null
         set(value) {
             field = value
             if (_binding != null) updateSavedIndicator()
@@ -183,6 +185,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     ) { destino -> if (destino != null) escreverZip(destino) }
 
     // Permission launcher
+    private val exportarChave = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-pkcs12")
+    ) { destino -> if (destino != null) context?.let { CompilarApk.exportarChave(it, destino) } }
+
+    private val importarChave = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { origem -> if (origem != null) context?.let { CompilarApk.importarChave(it, origem) } }
+
     private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -262,6 +272,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (telaCheia?.sair() == true) return
                     val lista = listaNoMenu()
                     if (lista != null) {
                         if (!binding.drawerLayout.isDrawerOpen(binding.navDrawer)) fecharLista()
@@ -270,25 +281,15 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                             return
                         }
                     }
+                    if (binding.drawerLayout.isDrawerOpen(binding.navDrawer)) {
+                        binding.drawerLayout.closeDrawers()
+                        return
+                    }
                     if (panelShown) {          // 1.º recolhe o painel (consola/terminal)
                         setPanelShown(false)
                         return
                     }
-                    if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
-                        AppDialog.builder(requireContext())
-                            .setTitle("Alterações por guardar")
-                            .setMessage("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?")
-                            .setPositiveButton("Sair") { _, _ ->
-                                hasUnsavedChanges = false
-                                isEnabled = false
-                                requireActivity().onBackPressedDispatcher.onBackPressed()
-                            }
-                            .setNegativeButton("Ficar", null)
-                            .show()
-                    } else {
-                        isEnabled = false
-                        requireActivity().onBackPressedDispatcher.onBackPressed()
-                    }
+                    confirmarSaidaDoEditor(this)
                 }
             }
         )
@@ -341,6 +342,13 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             }
             applyWorkspaceLayout()
             if (files.getOrNull(activeFileIndex) != null) refreshPreview()
+        }
+        runLoggedStep("abrir_inicial") {
+            // "Começar" com um projeto aberto: mostra logo o index.html da raiz, se existir
+            val semPedido = arguments?.getString(ARG_PROJETO) == null && arguments?.getString(ARG_TEMPLATE) == null
+            if (savedInstanceState == null && semPedido && activeFileIndex < 0) {
+                files.firstOrNull { it.name.equals("index.html", ignoreCase = true) }?.let { openFile(it) }
+            }
         }
         runLoggedStep("abrir_pedido") { abrirPedido() }
         logDebug("onViewCreated: completed")
@@ -645,6 +653,24 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         binding.drawerLayout.closeDrawers()
     }
 
+    /** O botão voltar pede sempre confirmação antes de sair do editor. */
+    private fun confirmarSaidaDoEditor(voltar: OnBackPressedCallback) {
+        val porGuardar = hasUnsavedChanges && isWarnUnsavedEnabled()
+        AppDialog.builder(requireContext())
+            .setTitle(if (porGuardar) "Alterações por guardar" else "Sair do editor")
+            .setMessage(
+                if (porGuardar) "Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?"
+                else "Quer mesmo sair?"
+            )
+            .setPositiveButton("Sair") { _, _ ->
+                hasUnsavedChanges = false
+                voltar.isEnabled = false
+                requireActivity().onBackPressedDispatcher.onBackPressed()
+            }
+            .setNegativeButton("Ficar", null)
+            .show()
+    }
+
     private fun closeProject() {
         if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
             AppDialog.builder(requireContext())
@@ -838,7 +864,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             displayZoomControls = false
         }
         binding.webviewPreview.webViewClient = PreviewWebViewClient(requireContext()) { PreviewHost.session }
-        binding.webviewPreview.webChromeClient = WebChromeClient()
+        val chrome = TelaCheiaChrome(requireActivity(), gerirBarras = true)
+        telaCheia = chrome
+        binding.webviewPreview.webChromeClient = chrome
         try {
             binding.webviewPreview.removeJavascriptInterface("AndroidConsole")
         } catch (_: Exception) {
@@ -1339,7 +1367,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     /** Comandos do shell para a app (ex.: `executar` abre a pré-visualização). */
     override fun terminalComando(comando: String) {
-        if (comando == "executar" && _binding != null) binding.btnRun.performClick()
+        if (comando == "executar" && _binding != null) binding.btnFullscreen.performClick()
     }
 
     private fun updateFilterChipStyles() {
@@ -1999,7 +2027,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             val content = currentFile.content
             if (content.length <= LARGE_FILE_CHARS) {
                 binding.editCode.setText(content, false)
-                binding.editCode.setSelection(binding.editCode.text?.length ?: 0)
+                binding.editCode.setSelection(0) // abre sempre na primeira linha
             } else {
                 loadInChunks(currentFile.id, content)
             }
@@ -2016,6 +2044,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 return@post
             }
             try {
+                binding.editCode.scrollTo(0, 0)
                 updateAutocompleteAdapter()
                 applySyntaxHighlighting()
             } catch (t: Throwable) {
@@ -2240,7 +2269,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             updateHeader()
             binding.drawerLayout.openDrawer(binding.navDrawer)
         }
-        binding.btnRun.setOnClickListener {
+        binding.btnRun.setOnClickListener { compilarApk() }
+        binding.btnFullscreen.setOnClickListener {
             saveCurrentFile()
             // Ecrã inteiro: o conteúdo é servido pela sessão publicada (sem limite de tamanho do Intent)
             val target = previewTargetPath()
@@ -2940,6 +2970,48 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     // endregion
 
+    // region — Compilar APK
+
+    private fun compilarApk() {
+        saveCurrentFile()
+        val nome = currentProjectName
+        if (nome == null) {
+            Toast.makeText(requireContext(), "Guarde primeiro o projeto para o compilar", Toast.LENGTH_LONG).show()
+            saveProjectToStorageAction()
+            return
+        }
+        ensureStoragePermission {
+            if (files.any { it.loadFailed }) {
+                toastError("Há ficheiros que não foi possível ler")
+                return@ensureStoragePermission
+            }
+            val textos = files.map { PreviewFile(it.name, it.content) }
+            if (ModuleProject.detect(textos, assets) != null) {
+                toastError("Projetos TypeScript/Vite ainda não podem ser compilados: compile primeiro para HTML/JS")
+                return@ensureStoragePermission
+            }
+            val dir = try {
+                persistToDisk(nome).also { saveProjectToPrefs(); hasUnsavedChanges = false }
+            } catch (e: Exception) {
+                toastError("Erro ao guardar: ${e.message}")
+                return@ensureStoragePermission
+            }
+            val inicio = files.firstOrNull { it.name.equals("index.html", ignoreCase = true) }
+                ?: ProjectPaths.pickEntryHtml(files)
+            if (inicio == null) {
+                toastError("Este projeto não tem nenhuma página HTML")
+                return@ensureStoragePermission
+            }
+            CompilarApk.mostrar(
+                requireContext(), nome, dir, inicio.name,
+                aoExportarChave = { exportarChave.launch("julogic-chave.p12") },
+                aoImportarChave = { importarChave.launch(arrayOf("*/*")) }
+            )
+        }
+    }
+
+    // endregion
+
     // region — Download
 
     /** O utilizador escolhe onde guardar, no seletor do Android. */
@@ -3084,6 +3156,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     }
 
     override fun onDestroyView() {
+        telaCheia?.sair()
+        telaCheia = null
         super.onDestroyView()
         logDebug("onDestroyView: clearing callbacks and binding")
         cancelChunkedLoad()

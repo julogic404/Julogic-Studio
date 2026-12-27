@@ -11,6 +11,12 @@
 -keepattributes Signature,*Annotation*,EnclosingMethod,InnerClasses
 
 # ------------------------------------------------------------
+# Assinatura das APKs geradas (apksig).
+# ------------------------------------------------------------
+-keep class com.android.apksig.** { *; }
+-dontwarn com.android.apksig.**
+
+# ------------------------------------------------------------
 # Kotlin / AndroidX básicos
 # ------------------------------------------------------------
 -dontwarn kotlin.**

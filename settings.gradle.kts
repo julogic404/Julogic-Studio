@@ -29,4 +29,5 @@ include(":lang:emmet")
 include(":lang:highlighter")
 include(":lang:intellisense")
 include(":terminal")
+include(":webshell")
 

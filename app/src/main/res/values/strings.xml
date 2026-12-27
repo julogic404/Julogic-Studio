@@ -5,7 +5,7 @@
     <!-- Home -->
     <string name="home_title_prefix">JuLogic</string>
     <string name="home_title_suffix">Studio</string>
-    <string name="home_subtitle">Seu ambiente de criação de projetos HTML, CSS e JS</string>
+    <string name="home_subtitle">Seu Ambiente de Desenvolvimento Web</string>
     <string name="home_card_start_title">Começar</string>
     <string name="home_card_start_desc">Abrir um projeto existente ou criar um novo</string>
     <string name="home_card_terminal_title">Terminal</string>
@@ -14,7 +14,7 @@
     <string name="home_card_settings_desc">Personalize o editor e as preferências</string>
     <string name="home_card_update_title">Verificar atualização</string>
     <string name="home_card_update_desc">Verifique se há novas versões disponíveis</string>
-    <string name="home_version_footer">JuLogic Studio v%1$s</string>
+    <string name="home_version_footer">v%1$s</string>
     <string name="home_badge_new_version">v%1$s</string>
     <string name="home_badge_new_resources">NOVO</string>
     <string name="home_toast_new_templates">%1$d novos templates disponíveis</string>

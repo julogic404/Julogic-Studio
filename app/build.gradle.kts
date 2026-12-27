@@ -93,6 +93,8 @@ android {
     }
 
     compileOptions {
+        // o apksig usa classes Java que só existem a partir do Android 8
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -100,6 +102,32 @@ android {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("17"))
         }
+    }
+}
+
+// O modelo das APKs geradas é compilado a partir de :webshell e vai nos assets da app
+abstract class CopiarModeloApk : DefaultTask() {
+    @get:InputFiles
+    abstract val apks: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val saida: DirectoryProperty
+
+    @TaskAction
+    fun copiar() {
+        val apk = apks.asFileTree.files.single { it.name.endsWith(".apk") }
+        apk.copyTo(saida.get().asFile.resolve("modelo/modelo.apk"), overwrite = true)
+    }
+}
+
+androidComponents {
+    onVariants { variante ->
+        val nome = variante.name.replaceFirstChar { it.uppercase() }
+        val copiar = tasks.register<CopiarModeloApk>("copiarModeloApk$nome") {
+            dependsOn(":webshell:assembleRelease")
+            apks.from(project(":webshell").layout.buildDirectory.dir("outputs/apk/release"))
+        }
+        variante.sources.assets?.addGeneratedSourceDirectory(copiar, CopiarModeloApk::saida)
     }
 }
 
@@ -117,4 +145,6 @@ dependencies {
     implementation(project(":lang:highlighter"))
     implementation(project(":lang:intellisense"))
     implementation(project(":terminal"))
+    implementation(libs.apksig) // assina as APKs geradas
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

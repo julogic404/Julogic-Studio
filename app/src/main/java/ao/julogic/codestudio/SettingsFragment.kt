@@ -83,8 +83,6 @@ class SettingsFragment : Fragment() {
         })
 
         
-        binding.tvVersionInfo.text = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
-
         binding.btnClearRemoteTemplates.setOnClickListener {
             RemoteTemplatesStore.clear(requireContext())
             Toast.makeText(requireContext(), R.string.settings_cleared, Toast.LENGTH_SHORT).show()
