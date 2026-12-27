@@ -18,6 +18,11 @@ int id jlt_gaveta_teclado 0x0
 int id jlt_lista_sessoes 0x0
 int id jlt_menu 0x0
 int id jlt_nova 0x0
+int id jlt_prep_barra 0x0
+int id jlt_prep_botao 0x0
+int id jlt_prep_detalhe 0x0
+int id jlt_prep_titulo 0x0
+int id jlt_preparacao 0x0
 int id jlt_separadores 0x0
 int id jlt_teclas 0x0
 int id jlt_texto 0x0
@@ -30,6 +35,7 @@ int raw jlt_offline 0x0
 int raw jlt_oficial 0x0
 int raw jlt_rc 0x0
 int string jlt_a_instalar 0x0
+int string jlt_abrir_terminal 0x0
 int string jlt_ajuda 0x0
 int string jlt_caixa_texto 0x0
 int string jlt_colar 0x0
@@ -45,6 +51,10 @@ int string jlt_limite_sessoes 0x0
 int string jlt_mais 0x0
 int string jlt_nova_sessao 0x0
 int string jlt_partilhar 0x0
+int string jlt_prep_falhou 0x0
+int string jlt_progresso 0x0
+int string jlt_pronto 0x0
+int string jlt_pronto_detalhe 0x0
 int string jlt_reiniciar 0x0
 int string jlt_renomear 0x0
 int string jlt_requer_android7 0x0
@@ -53,4 +63,5 @@ int string jlt_sessoes 0x0
 int string jlt_teclado 0x0
 int string jlt_texto_dica 0x0
 int string jlt_titulo 0x0
+int string jlt_usar_shell 0x0
 int string jlt_voltar 0x0

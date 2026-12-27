@@ -20,6 +20,11 @@ id jlt_gaveta_teclado
 id jlt_lista_sessoes
 id jlt_menu
 id jlt_nova
+id jlt_prep_barra
+id jlt_prep_botao
+id jlt_prep_detalhe
+id jlt_prep_titulo
+id jlt_preparacao
 id jlt_separadores
 id jlt_teclas
 id jlt_texto
@@ -32,6 +37,7 @@ raw jlt_offline
 raw jlt_oficial
 raw jlt_rc
 string jlt_a_instalar
+string jlt_abrir_terminal
 string jlt_ajuda
 string jlt_caixa_texto
 string jlt_colar
@@ -47,6 +53,10 @@ string jlt_limite_sessoes
 string jlt_mais
 string jlt_nova_sessao
 string jlt_partilhar
+string jlt_prep_falhou
+string jlt_progresso
+string jlt_pronto
+string jlt_pronto_detalhe
 string jlt_reiniciar
 string jlt_renomear
 string jlt_requer_android7
@@ -55,4 +65,5 @@ string jlt_sessoes
 string jlt_teclado
 string jlt_texto_dica
 string jlt_titulo
+string jlt_usar_shell
 string jlt_voltar
