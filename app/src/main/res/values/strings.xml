@@ -67,7 +67,7 @@
     <string name="settings_autosave_desc">Guarda alterações continuamente</string>
     <string name="settings_font_size_title">Tamanho da fonte</string>
     <string name="settings_update_url_title">URL de actualização</string>
-    <string name="settings_update_url_hint">Definida em app/build.gradle.kts (UPDATE_BASE_URL)</string>
+    <string name="settings_update_url_hint">Definida na compilação (JULOGIC_UPDATE_BASE_URL)</string>
     <string name="settings_clear_remote">Apagar templates remotos</string>
     <string name="settings_cleared">Templates remotos apagados</string>
     <string name="settings_keep_awake_title">Manter ecrã ligado</string>

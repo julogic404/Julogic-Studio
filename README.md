@@ -33,7 +33,15 @@ Precisa de JDK 17 e do Android SDK 36:
 
 Para release, defina `JULOGIC_STORE_FILE`, `JULOGIC_STORE_PASSWORD`, `JULOGIC_KEY_ALIAS` e `JULOGIC_KEY_PASSWORD` fora do repositório.
 
-**Forks:** a release confirma o nome do pacote e a assinatura oficial. Altere `EXPECTED_SIGNATURE_SHA256`, `EXPECTED_PACKAGE_NAME`, `applicationId` e `UPDATE_BASE_URL` em `app/build.gradle.kts`, senão a app fecha ao abrir.
+**Configuração da origem** (propriedades Gradle, por exemplo em `~/.gradle/gradle.properties`, ou variáveis de ambiente):
+
+| Nome | Valor |
+|---|---|
+| `JULOGIC_UPDATE_BASE_URL` | endereço HTTPS com `jcs.json` e `jcs-temas.json`, terminado em `/` |
+| `JULOGIC_PACKAGE_NAME` | nome do pacote esperado |
+| `JULOGIC_SIGNATURE_SHA256` | SHA-256 do certificado de release |
+
+Vazios, a app compila sem actualizações remotas e sem verificação de pacote e assinatura. Não são segredos depois de compilados: ficam dentro do APK.
 
 ## Documentos
 [Contribuir](CONTRIBUTING.md) · [Código de Conduta](CODE_OF_CONDUCT.md) · [Privacidade](PRIVACY.md) · [Segurança](SECURITY.md) · [Terceiros](THIRD_PARTY_NOTICES.md)

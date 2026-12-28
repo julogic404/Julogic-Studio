@@ -34,6 +34,11 @@ val hasReleaseSigning = storeFileProp.isNotBlank() &&
 // -Pjulogic.separarAbi=true gera também uma APK por arquitetura, cerca de metade do peso
 val separarAbi = (findProperty("julogic.separarAbi") as String?).toBoolean()
 
+fun config(nome: String): String =
+    ((findProperty(nome) as String?) ?: System.getenv(nome)).orEmpty().trim()
+
+fun texto(valor: String): String = "\"" + valor.replace("\\", "").replace("\"", "") + "\""
+
 android {
     namespace = "ao.julogic.codestudio"
     compileSdk = 36
@@ -43,30 +48,19 @@ android {
         minSdk = 21
         // 28: a partir de 29 o Android não deixa executar binários instalados pelo terminal (pkg)
         targetSdk = 28
-        versionCode = 3
-        versionName = "2.5.9"
+        versionCode = 2
+        versionName = "1.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        
-        buildConfigField(
-            "String",
-            "UPDATE_BASE_URL",
-            "\"https://julogic404.github.io/apps/remoto/\""
-        )
-
-       
+        // Vêm de propriedades Gradle ou variáveis de ambiente (nos workflows, dos Repository secrets).
+        // Vazios (forks, builds locais): sem servidor de actualizações e sem verificação de origem.
+        buildConfigField("String", "UPDATE_BASE_URL", texto(config("JULOGIC_UPDATE_BASE_URL")))
+        buildConfigField("String", "EXPECTED_PACKAGE_NAME", texto(config("JULOGIC_PACKAGE_NAME")))
         buildConfigField(
             "String",
             "EXPECTED_SIGNATURE_SHA256",
-            "\"01bc885ca0bf517a733b4227be8dc3edf78a72de01a3d8e199f573ec2e22d7d7\""
-        )
-
-        // Nome esperado do pacote (defesa extra contra repackaging).
-        buildConfigField(
-            "String",
-            "EXPECTED_PACKAGE_NAME",
-            "\"ao.julogic.codestudio\""
+            texto(config("JULOGIC_SIGNATURE_SHA256").replace(":", "").lowercase())
         )
     }
 
