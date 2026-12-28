@@ -1,5 +1,7 @@
 package ao.julogic.codestudio.apk
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,13 +10,16 @@ import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Spinner
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
 import ao.julogic.codestudio.databinding.DialogCompilarBinding
+import ao.julogic.codestudio.databinding.DialogProgressoApkBinding
 import ao.julogic.codestudio.model.apk.FicheiroApk
 import ao.julogic.codestudio.model.apk.GeradorApk
 import ao.julogic.codestudio.model.apk.OpcoesApk
@@ -23,6 +28,9 @@ import ao.julogic.codestudio.util.ProjectManager
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Ecrã de opções e compilação da APK de um projeto guardado. */
 object CompilarApk {
@@ -107,49 +115,148 @@ object CompilarApk {
         spinner.setSelection(escolhida.coerceAtLeast(0))
     }
 
+    private class Parado : CancellationException("Compilação parada")
+
+    /** Janela com o progresso, o registo de cada passo e a opção de parar. */
     private fun compilar(ctx: Context, dir: File, o: OpcoesApk, icone: File) {
-        val espera = AppDialog.loading(ctx, "A compilar", o.nome)
-        espera.show()
+        val b = DialogProgressoApkBinding.inflate(LayoutInflater.from(ctx))
+        val dialogo = AppDialog.builder(ctx)
+            .setTitle("A compilar ${o.nome}")
+            .setView(b.root)
+            .setCancelable(false)
+            .setPositiveButton("Instalar", null)
+            .setNegativeButton("Parar", null)
+            .setNeutralButton("Copiar registo", null)
+            .create()
+        dialogo.show()
+        val instalarBotao = dialogo.getButton(AlertDialog.BUTTON_POSITIVE)
+        val parar = dialogo.getButton(AlertDialog.BUTTON_NEGATIVE)
+        instalarBotao.visibility = View.GONE
+        b.root.keepScreenOn = true
+
         val app = ctx.applicationContext
         val principal = Handler(Looper.getMainLooper())
-        Thread({
-            val resultado = runCatching { construir(app, dir, o, icone) }
+        val parado = AtomicBoolean(false)
+        val inicio = SystemClock.elapsedRealtime()
+        val registo = StringBuilder()
+
+        // Pode ser chamado de qualquer thread
+        fun passo(texto: String, percentagem: Int) {
+            val linha = String.format(Locale.ROOT, "[%6.2fs] %s\n", (SystemClock.elapsedRealtime() - inicio) / 1000.0, texto)
             principal.post {
-                try { espera.dismiss() } catch (_: Exception) { /* o ecrã já foi fechado */ }
+                registo.append(linha)
+                b.progressoRegisto.append(linha)
+                if (percentagem >= 0) {
+                    b.progressoBarra.progress = percentagem
+                    b.progressoEstado.text = "$percentagem%"
+                }
+                b.progressoRolo.post { b.progressoRolo.fullScroll(View.FOCUS_DOWN) }
+            }
+        }
+
+        dialogo.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val area = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            area.setPrimaryClip(ClipData.newPlainText("registo", registo.toString()))
+            avisar(app, "Registo copiado")
+        }
+        parar.setOnClickListener {
+            parado.set(true)
+            parar.isEnabled = false
+            passo("A parar…", -1)
+        }
+
+        Thread({
+            val resultado = runCatching {
+                construir(app, dir, o, icone, ::passo) { if (parado.get()) throw Parado() }
+            }
+            principal.post {
+                b.root.keepScreenOn = false
+                parar.isEnabled = true
+                parar.text = "Fechar"
+                parar.setOnClickListener { try { dialogo.dismiss() } catch (_: Exception) { /* ecrã fechado */ } }
                 resultado.onSuccess { apk ->
                     guardarOpcoes(app, dir, o)
-                    concluido(ctx, apk)
-                }.onFailure {
-                    avisar(app, "Falhou: ${it.message ?: it.javaClass.simpleName}")
+                    passo("APK pronta: ${apk.path}", 100)
+                    dialogo.setTitle("APK pronta")
+                    instalarBotao.visibility = View.VISIBLE
+                    instalarBotao.setOnClickListener { instalar(ctx, apk) }
+                }.onFailure { erro ->
+                    if (erro is Parado) {
+                        dialogo.setTitle("Compilação parada")
+                        passo("Parada. Nenhuma APK foi gravada.", -1)
+                    } else {
+                        dialogo.setTitle("A compilação falhou")
+                        passo("ERRO: ${erro.stackTraceToString().take(4000)}", -1)
+                    }
                 }
             }
         }, "compilar-apk").start()
     }
 
-    private fun construir(ctx: Context, dir: File, o: OpcoesApk, icone: File): File {
+    private fun construir(
+        ctx: Context,
+        dir: File,
+        o: OpcoesApk,
+        icone: File,
+        passo: (String, Int) -> Unit,
+        verificar: () -> Unit
+    ): File {
         val trabalho = File(ctx.cacheDir, "compilar").apply { mkdirs() }
         val modelo = File(trabalho, "modelo.apk")
         val porAssinar = File(trabalho, "por-assinar.apk")
+        var parcial: File? = null
         try {
+            passo("${o.pacote} ${o.versao} (${o.codigo}), API ${o.minSdk} a ${o.alvoSdk}", 0)
+            passo("Permissões: ${o.permissoes.joinToString().ifEmpty { "nenhuma" }}", 1)
+            passo("A extrair o modelo Android", 2)
             ctx.assets.open("modelo/modelo.apk").use { entrada -> modelo.outputStream().use { entrada.copyTo(it) } }
+            verificar()
+
+            passo("A procurar os ficheiros do projeto", 5)
             val ficheiros = dir.walkTopDown()
-                .onEnter { it == dir || (!it.name.startsWith(".") && it.name != "node_modules") }
+                .onEnter { verificar(); it == dir || (!it.name.startsWith(".") && it.name != "node_modules") }
                 .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".apk", ignoreCase = true) }
                 .map { f -> FicheiroApk(f.relativeTo(dir).invariantSeparatorsPath) { f.readBytes() } }
                 .toList()
-            GeradorApk.gerar(modelo, porAssinar, o, ficheiros, if (icone.isFile) prepararIcone(icone) else null)
+            passo("${ficheiros.size} ficheiros encontrados", 8)
+
+            val imagem = if (icone.isFile) prepararIcone(icone) else null
+            passo(if (imagem != null) "Ícone: icon.png" else "Ícone: padrão", 9)
+            passo("A escrever o manifesto e a empacotar", 10)
+            GeradorApk.gerar(modelo, porAssinar, o, ficheiros, imagem) { i, caminho, bytes ->
+                verificar()
+                passo("+ $caminho (${tamanho(bytes.toLong())})", 10 + i * 70 / ficheiros.size)
+            }
+            verificar()
 
             val destino = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "JulogicStudio"
             )
             check(destino.isDirectory || destino.mkdirs()) { "Não foi possível criar ${destino.path}" }
             val apk = File(destino, "${ProjectManager.slugify(o.nome)}-${o.versao.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk")
-            ChaveAssinatura.obter(ficheiroChave(ctx)).assinar(porAssinar, apk, o.minSdk)
+            passo("A preparar a chave de assinatura", 82)
+            val chave = ChaveAssinatura.obter(ficheiroChave(ctx))
+            verificar()
+            passo("A assinar (${tamanho(porAssinar.length())}); pode demorar", 85)
+            // Assina à parte: parar nunca deixa uma APK a meio nem apaga a anterior
+            val temporario = File(destino, "${apk.name}.parte").also { parcial = it }
+            chave.assinar(porAssinar, temporario, o.minSdk)
+            verificar()
+            apk.delete()
+            check(temporario.renameTo(apk)) { "Não foi possível gravar ${apk.path}" }
+            passo("Assinatura concluída (${tamanho(apk.length())})", 98)
             return apk
         } finally {
             modelo.delete()
             porAssinar.delete()
+            parcial?.delete()
         }
+    }
+
+    private fun tamanho(bytes: Long): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0)
     }
 
     private fun prepararIcone(origem: File): ByteArray {
@@ -173,19 +280,6 @@ object CompilarApk {
             .put("inteiro", o.ecraInteiro).put("ligado", o.ecraLigado)
             .put("permissoes", o.permissoes.joinToString(","))
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(dir.path, json.toString()).apply()
-    }
-
-    private fun concluido(ctx: Context, apk: File) {
-        try {
-            AppDialog.builder(ctx)
-                .setTitle("APK pronta")
-                .setMessage(apk.path)
-                .setPositiveButton("Instalar") { _, _ -> instalar(ctx, apk) }
-                .setNegativeButton("Fechar", null)
-                .show()
-        } catch (_: Exception) {
-            avisar(ctx.applicationContext, "APK guardada em ${apk.path}")
-        }
     }
 
     private fun instalar(ctx: Context, apk: File) {

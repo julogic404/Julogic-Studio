@@ -119,9 +119,9 @@
                 android:layout_width="38dp"
                 android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_eye"
+                android:src="@drawable/ic_olho_telemovel"
                 android:contentDescription="Executar em ecrã inteiro"
-                android:padding="8dp"
+                android:padding="6dp"
                 app:tint="@color/primary" />
 
             <ImageButton

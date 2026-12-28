@@ -56,7 +56,15 @@ object GeradorApk {
     }
 
     /** Copia o [modelo], troca manifesto e ícone e junta o projeto. O resultado fica por assinar. */
-    fun gerar(modelo: File, saida: File, o: OpcoesApk, ficheiros: List<FicheiroApk>, icone: ByteArray?) {
+    fun gerar(
+        modelo: File,
+        saida: File,
+        o: OpcoesApk,
+        ficheiros: List<FicheiroApk>,
+        icone: ByteArray?,
+        /** Chamado antes de cada ficheiro do projeto; lançar uma exceção aqui interrompe. */
+        aoJuntar: (indice: Int, caminho: String, bytes: Int) -> Unit = { _, _, _ -> }
+    ) {
         validar(o)?.let { throw IllegalArgumentException(it) }
         require(ficheiros.any { it.caminho == o.inicio }) { "Falta a página inicial ${o.inicio}" }
         val contador = Contador(saida.outputStream().buffered())
@@ -103,7 +111,11 @@ object GeradorApk {
                     .put("ecraInteiro", o.ecraInteiro)
                     .put("ecraLigado", o.ecraLigado)
                 juntar("assets/julogic/config.json", config.toString().toByteArray())
-                for (f in ficheiros) juntar("assets/www/${f.caminho}", f.abrir())
+                ficheiros.forEachIndexed { i, f ->
+                    val dados = f.abrir()
+                    aoJuntar(i, f.caminho, dados.size)
+                    juntar("assets/www/${f.caminho}", dados)
+                }
             }
         }
     }
