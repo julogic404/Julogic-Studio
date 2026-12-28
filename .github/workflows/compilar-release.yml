@@ -1,0 +1,177 @@
+# Compila o APK de release assinado e otimizado. Só corre manualmente:
+# aba Actions > Compilar release assinado > Run workflow.
+#
+# Segredos (Settings > Secrets and variables > Actions):
+#   JULOGIC_KEYSTORE_BASE64   keystore em base64   (Linux: base64 -w0 julogic.jks)
+#   JULOGIC_STORE_PASSWORD    palavra-passe do keystore
+#   JULOGIC_KEY_ALIAS         alias da chave
+#   JULOGIC_KEY_PASSWORD      palavra-passe da chave
+#   RELEASE_TOKEN             opcional: o Release sai em seu nome
+#
+# O código e os recursos não usados saem com o R8 (isMinifyEnabled e isShrinkResources
+# em app/build.gradle.kts). Os comentários do Kotlin e do Java nunca entram no APK.
+
+name: Compilar release assinado
+
+on:
+  workflow_dispatch:
+    inputs:
+      por_arquitetura:
+        description: "Gerar também APKs separadas (arm64 e arm), mais leves"
+        type: boolean
+        default: true
+      publicar:
+        description: "Publicar em Releases com a tag vVERSÃO"
+        type: boolean
+        default: false
+      relatorio_nao_usados:
+        description: "Gerar relatório de ficheiros não usados (demora mais)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release assinado
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ORG_GRADLE_PROJECT_JULOGIC_STORE_PASSWORD: ${{ secrets.JULOGIC_STORE_PASSWORD }}
+      ORG_GRADLE_PROJECT_JULOGIC_KEY_ALIAS: ${{ secrets.JULOGIC_KEY_ALIAS }}
+      ORG_GRADLE_PROJECT_JULOGIC_KEY_PASSWORD: ${{ secrets.JULOGIC_KEY_PASSWORD }}
+    steps:
+      - name: Obter o código
+        uses: actions/checkout@v5
+
+      - name: Verificar segredos
+        env:
+          KEYSTORE_B64: ${{ secrets.JULOGIC_KEYSTORE_BASE64 }}
+        run: |
+          falta=0
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::Falta o segredo JULOGIC_KEYSTORE_BASE64"; falta=1; }
+          for v in STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            n="ORG_GRADLE_PROJECT_JULOGIC_$v"
+            [ -n "${!n}" ] || { echo "::error::Falta o segredo JULOGIC_$v"; falta=1; }
+          done
+          exit $falta
+
+      - name: Preparar Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Restaurar e conferir a chave
+        env:
+          KEYSTORE_B64: ${{ secrets.JULOGIC_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          chave="$RUNNER_TEMP/julogic-release.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$chave"
+          echo "ORG_GRADLE_PROJECT_JULOGIC_STORE_FILE=$chave" >> "$GITHUB_ENV"
+          # A app fecha-se se for assinada com outra chave: confirmar antes de compilar
+          keytool -exportcert -keystore "$chave" -alias "$ORG_GRADLE_PROJECT_JULOGIC_KEY_ALIAS" \
+            -storepass:env ORG_GRADLE_PROJECT_JULOGIC_STORE_PASSWORD -file "$RUNNER_TEMP/cert.der"
+          atual=$(sha256sum "$RUNNER_TEMP/cert.der" | cut -d' ' -f1)
+          esperada=$(grep -A2 'EXPECTED_SIGNATURE_SHA256' app/build.gradle.kts | grep -oE '[0-9a-fA-F]{64}' | head -1 | tr 'A-F' 'a-f')
+          if [ "$atual" != "$esperada" ]; then
+            echo "::error::Esta chave não é a que a app espera. SHA-256 da chave: $atual. Na app (EXPECTED_SIGNATURE_SHA256): $esperada"
+            exit 1
+          fi
+
+      - name: Preparar Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar release
+        run: |
+          set -o pipefail
+          mkdir -p registos
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease -Pjulogic.separarAbi=${{ inputs.por_arquitetura }} --stacktrace 2>&1 | tee registos/compilacao.log
+
+      - name: Verificar assinatura e preparar ficheiros
+        id: apk
+        run: |
+          set -euo pipefail
+          versao=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          assinar=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          mkdir -p saida
+          for apk in app/build/outputs/apk/release/*.apk; do
+            "$assinar" verify "$apk"
+            tipo=$(basename "$apk" .apk); tipo=${tipo#app-}; tipo=${tipo%release}; tipo=${tipo%-}
+            cp "$apk" "saida/JulogicStudio-$versao${tipo:+-$tipo}.apk"
+          done
+          (cd saida && sha256sum *.apk > SHA256SUMS.txt)
+          {
+            echo "## Peso"
+            echo "| APK | Tamanho |"
+            echo "|---|---|"
+            for f in saida/*.apk; do echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"; done
+            echo
+            echo "### Os 15 maiores ficheiros (comprimidos)"
+            echo '```'
+            maior=$(ls -S saida/*.apk | head -1)
+            unzip -lv "$maior" | awk 'NF==8 && $3 ~ /^[0-9]+$/ {print $3, $8}' | sort -rn | head -15 \
+              | awk '{printf "%8.2f MB  %s\n", $1/1048576, $2}' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -l "$(ls -S saida/*.apk | head -1)" | grep "lib/$abi/libtermux-bootstrap.so" >/dev/null \
+              || echo "::warning::A APK não tem o ambiente do terminal para $abi"
+          done
+
+      - name: Relatório de ficheiros não usados
+        if: inputs.relatorio_nao_usados
+        continue-on-error: true
+        run: ./gradlew :app:lintRelease
+
+      - name: Guardar APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: JulogicStudio-release-${{ github.run_number }}
+          path: saida/
+          if-no-files-found: error
+
+      # mapping.txt decifra os erros desta versão; usage.txt lista o código removido
+      - name: Guardar relatórios
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-release-${{ github.run_number }}
+          path: |
+            app/build/outputs/mapping/release/
+            app/build/reports/lint-results-release*
+          if-no-files-found: ignore
+
+      - name: Publicar em Releases
+        if: inputs.publicar
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          gh release create "v${{ steps.apk.outputs.versao }}" saida/* --target "$GITHUB_SHA" \
+            --title "JuLogic Studio ${{ steps.apk.outputs.versao }}" --generate-notes
+
+      - name: Separar os erros
+        if: failure()
+        run: |
+          [ -s registos/compilacao.log ] && bash .github/scripts/extract-errors.sh registos/compilacao.log registos/erros.txt || true
+
+      - name: Guardar erros
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: erros-release-${{ github.run_number }}
+          path: registos/
+          if-no-files-found: ignore
+
+      - name: Apagar a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/julogic-release.jks"
