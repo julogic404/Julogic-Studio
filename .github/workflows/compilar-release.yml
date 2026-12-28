@@ -20,6 +20,9 @@
 #   JULOGIC_STORE_PASSWORD    palavra-passe do keystore
 #   JULOGIC_KEY_ALIAS         alias da chave
 #   JULOGIC_KEY_PASSWORD      palavra-passe da chave
+#   JULOGIC_UPDATE_BASE_URL   endereço base das actualizações (termina em /)
+#   JULOGIC_PACKAGE_NAME      nome do pacote esperado
+#   JULOGIC_SIGNATURE_SHA256  SHA-256 do certificado
 #   RELEASE_TOKEN             opcional: o Release sai em seu nome
 #
 # O código e os recursos não usados saem com o R8 (isMinifyEnabled e isShrinkResources
@@ -52,6 +55,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      JULOGIC_UPDATE_BASE_URL: ${{ secrets.JULOGIC_UPDATE_BASE_URL }}
+      JULOGIC_PACKAGE_NAME: ${{ secrets.JULOGIC_PACKAGE_NAME }}
+      JULOGIC_SIGNATURE_SHA256: ${{ secrets.JULOGIC_SIGNATURE_SHA256 }}
       ORG_GRADLE_PROJECT_JULOGIC_STORE_PASSWORD: ${{ secrets.JULOGIC_STORE_PASSWORD }}
       ORG_GRADLE_PROJECT_JULOGIC_KEY_ALIAS: ${{ secrets.JULOGIC_KEY_ALIAS }}
       ORG_GRADLE_PROJECT_JULOGIC_KEY_PASSWORD: ${{ secrets.JULOGIC_KEY_PASSWORD }}
@@ -74,6 +80,9 @@ jobs:
             n="ORG_GRADLE_PROJECT_JULOGIC_$v"
             [ -n "${!n}" ] || { echo "::error::Falta o segredo JULOGIC_$v"; falta=1; }
           done
+          for n in JULOGIC_UPDATE_BASE_URL JULOGIC_PACKAGE_NAME JULOGIC_SIGNATURE_SHA256; do
+            [ -n "${!n}" ] || { echo "::error::Falta o segredo $n"; falta=1; }
+          done
           exit $falta
 
       - name: Preparar Java
@@ -94,9 +103,9 @@ jobs:
           keytool -exportcert -keystore "$chave" -alias "$ORG_GRADLE_PROJECT_JULOGIC_KEY_ALIAS" \
             -storepass:env ORG_GRADLE_PROJECT_JULOGIC_STORE_PASSWORD -file "$RUNNER_TEMP/cert.der"
           atual=$(sha256sum "$RUNNER_TEMP/cert.der" | cut -d' ' -f1)
-          esperada=$(grep -A2 'EXPECTED_SIGNATURE_SHA256' app/build.gradle.kts | grep -oE '[0-9a-fA-F]{64}' | head -1 | tr 'A-F' 'a-f')
+          esperada=$(echo "$JULOGIC_SIGNATURE_SHA256" | tr -d ': \n' | tr 'A-F' 'a-f')
           if [ "$atual" != "$esperada" ]; then
-            echo "::error::Esta chave não é a que a app espera. SHA-256 da chave: $atual. Na app (EXPECTED_SIGNATURE_SHA256): $esperada"
+            echo "::error::Esta chave não é a que a app espera. SHA-256 da chave: $atual. No segredo JULOGIC_SIGNATURE_SHA256: $esperada"
             exit 1
           fi
 

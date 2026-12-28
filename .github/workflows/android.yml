@@ -44,6 +44,9 @@ permissions:
   contents: read
 
 env:
+  JULOGIC_UPDATE_BASE_URL: ${{ secrets.JULOGIC_UPDATE_BASE_URL }}
+  JULOGIC_PACKAGE_NAME: ${{ secrets.JULOGIC_PACKAGE_NAME }}
+  JULOGIC_SIGNATURE_SHA256: ${{ secrets.JULOGIC_SIGNATURE_SHA256 }}
   GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4
 
 jobs:
@@ -270,6 +273,9 @@ jobs:
           [ -z "$STORE_PASSWORD" ] && { echo "::error::Falta o segredo JULOGIC_STORE_PASSWORD"; missing=1; }
           [ -z "$KEY_ALIAS" ]      && { echo "::error::Falta o segredo JULOGIC_KEY_ALIAS"; missing=1; }
           [ -z "$KEY_PASSWORD" ]   && { echo "::error::Falta o segredo JULOGIC_KEY_PASSWORD"; missing=1; }
+          for n in JULOGIC_UPDATE_BASE_URL JULOGIC_PACKAGE_NAME JULOGIC_SIGNATURE_SHA256; do
+            [ -n "${!n}" ] || { echo "::error::Falta o segredo $n"; missing=1; }
+          done
           exit $missing
 
       - uses: actions/setup-java@v5
@@ -319,7 +325,7 @@ jobs:
           retention-days: 14
 
       # Confirma que o APK final está assinado com a chave que a app espera
-      # (EXPECTED_SIGNATURE_SHA256 em app/build.gradle.kts).
+      # (segredo JULOGIC_SIGNATURE_SHA256).
       - name: Verificar assinatura do APK
         id: apk
         run: |
@@ -330,7 +336,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
 
           ACTUAL=$(grep -i 'certificate SHA-256 digest' "$RUNNER_TEMP/certs.txt" | head -1 | awk '{print $NF}' | tr 'A-F' 'a-f')
-          EXPECTED=$(grep -A2 'EXPECTED_SIGNATURE_SHA256' app/build.gradle.kts | grep -oE '[0-9a-fA-F]{64}' | head -1 | tr 'A-F' 'a-f')
+          EXPECTED=$(echo "$JULOGIC_SIGNATURE_SHA256" | tr -d ': \n' | tr 'A-F' 'a-f')
           echo "assinatura do APK:      $ACTUAL"
           echo "assinatura esperada:    $EXPECTED"
           if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
