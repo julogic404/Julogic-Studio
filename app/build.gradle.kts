@@ -77,7 +77,7 @@ android {
 
     // Só os textos em português (e os por omissão): as bibliotecas trazem dezenas de idiomas
     androidResources {
-        localeFilters += listOf("pt")
+        localeFilters += listOf("pt", "en")
     }
 
     splits {

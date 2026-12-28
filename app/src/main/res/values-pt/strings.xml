@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright 2026 JuLogic 404
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<resources>
+    <string name="app_name">Julogic Studio</string>
+
+    <!-- Home -->
+    <string name="home_title_prefix">JuLogic</string>
+    <string name="home_title_suffix">Studio</string>
+    <string name="home_subtitle">Seu Ambiente de Desenvolvimento Web</string>
+    <string name="home_card_start_title">Começar</string>
+    <string name="home_card_start_desc">Abrir um projeto existente ou criar um novo</string>
+    <string name="home_card_terminal_title">Terminal</string>
+    <string name="home_card_terminal_desc">Shell real para trabalhar com ficheiros e pastas</string>
+    <string name="home_card_settings_title">Definições</string>
+    <string name="home_card_settings_desc">Personalize o editor e as preferências</string>
+    <string name="home_card_update_title">Verificar atualização</string>
+    <string name="home_card_update_desc">Verifique se há novas versões disponíveis</string>
+    <string name="home_version_footer">v%1$s</string>
+    <string name="home_badge_new_version">v%1$s</string>
+    <string name="home_badge_new_resources">NOVO</string>
+    <string name="home_toast_new_templates">%1$d novos templates disponíveis</string>
+
+    <!-- Update -->
+    <string name="update_current_version">Versão atual: %1$s</string>
+    <string name="update_btn_check_app">Verificar atualizações da app</string>
+    <string name="update_btn_check_resources">Verificar atualizações de recursos</string>
+    <string name="update_checking">A verificar…</string>
+    <string name="update_up_to_date">A versão atual é a mais recente</string>
+    <string name="update_templates_up_to_date">Recursos já atualizados</string>
+    <string name="update_available">Atualizações disponíveis</string>
+    <string name="update_error_connection">Erro de conexão, verifique a internet</string>
+    <string name="update_error_server">Erro no servidor</string>
+    <string name="update_release_date">Data de lançamento: %1$s</string>
+    <string name="update_size">Tamanho: %1$s</string>
+    <string name="update_dialog_title">Versão %1$s</string>
+    <string name="update_download">Descarregar</string>
+    <string name="update_later">Mais tarde</string>
+    <string name="update_footer_hint">Informações da versão</string>
+    <string name="update_downloading">A descarregar: %1$d%% (%2$s / %3$s)</string>
+    <string name="update_downloading_indeterminate">A descarregar… %1$s</string>
+    <string name="update_download_done">Descarregado. A abrir instalador…</string>
+    <string name="update_install_blocked">Autorize \"Fontes desconhecidas\" para instalar</string>
+
+    <!-- Force update -->
+    <string name="force_update_title">Actualização obrigatória</string>
+    <string name="force_update_message">Uma nova versão (%1$s) é obrigatória para continuar a usar o JuLogic Studio.</string>
+    <string name="force_update_exit">Sair</string>
+
+    <!-- Settings -->
+    <string name="settings_autorun_title">Execução automática</string>
+    <string name="settings_autorun_desc">Atualiza o preview ao digitar</string>
+    <string name="settings_autosave_title">Guardar automático</string>
+    <string name="settings_autosave_desc">Guarda alterações continuamente</string>
+    <string name="settings_font_size_title">Tamanho da fonte</string>
+    <string name="settings_update_url_title">URL de actualização</string>
+    <string name="settings_update_url_hint">Definida na compilação (JULOGIC_UPDATE_BASE_URL)</string>
+    <string name="settings_clear_remote">Apagar templates remotos</string>
+    <string name="settings_cleared">Templates remotos apagados</string>
+    <string name="settings_keep_awake_title">Manter ecrã ligado</string>
+    <string name="settings_keep_awake_desc">Impede o ecrã de desligar enquanto edita código</string>
+    <string name="settings_auto_update_title">Verificar atualizações</string>
+    <string name="settings_auto_update_desc">Procura novidades automaticamente ao abrir a app</string>
+    <string name="settings_console_error_title">Abrir console em erros</string>
+    <string name="settings_console_error_desc">Expande o console automaticamente quando surge um erro</string>
+    <string name="settings_warn_unsaved_title">Avisar ao sair sem guardar</string>
+    <string name="settings_warn_unsaved_desc">Mostra um aviso ao sair do editor com alterações por guardar</string>
+    <string name="settings_split_suggestions_title">Sugestões no modo dividido</string>
+    <string name="settings_split_suggestions_desc">Mostra sugestões de código enquanto o preview está visível</string>
+    <string name="settings_reset">Restaurar predefinições</string>
+    <string name="settings_reset_done">Definições restauradas</string>
+
+    <!-- Integrity / signature -->
+    <string name="integrity_ok">VERIFICADO</string>
+    <string name="integrity_debugger">DEBUGGER</string>
+    <string name="integrity_signature_mismatch">INVÁLIDO</string>
+    <string name="integrity_tampered">APK ADULTERADO</string>
+    <string name="integrity_dialog_title">Integridade do app</string>
+    <string name="integrity_status_label">Estado</string>
+    <string name="integrity_expected_label">SHA-256 esperado</string>
+    <string name="integrity_current_label">SHA-256 actual</string>
+    <string name="integrity_reason_label">Motivo</string>
+    <string name="integrity_blocked_title">Integridade comprometida</string>
+    <string name="integrity_blocked_msg">Este APK não corresponde à assinatura oficial (%1$s). A aplicação vai fechar por segurança.</string>
+
+    <!-- Diálogos -->
+    <string name="dialog_loading_project_title">A abrir projeto</string>
+    <string name="dialog_loading_project_hint">Projetos grandes podem demorar alguns segundos…</string>
+
+    <!-- Actions -->
+    <string name="action_back">Voltar</string>
+    <string name="action_menu">Menu</string>
+    <string name="welcome_title">JuLogic <font fgcolor="#FF4ADE80">Studio</font></string>
+    <string name="welcome_tagline">Desenvolva. Compile. Inove.</string>
+    <string name="welcome_open_title">Abra um ficheiro para começar</string>
+    <string name="welcome_open_subtitle">Ou crie um novo projeto</string>
+    <string name="ui_01">Fechar</string>
+    <string name="ui_02">Recarregar</string>
+    <string name="ui_03">Opções</string>
+    <string name="ui_04">Mais opções</string>
+    <string name="ui_05">Procurar</string>
+    <string name="ui_06">Substituir por</string>
+    <string name="ui_07">Este ficheiro</string>
+    <string name="ui_08">Projeto inteiro</string>
+    <string name="ui_09">Maiúsculas (Aa)</string>
+    <string name="ui_10">Palavra inteira</string>
+    <string name="ui_11">Substituir tudo</string>
+    <string name="ui_12">Substituir esta ocorrência</string>
+    <string name="ui_13">Voltar</string>
+    <string name="ui_14">Cancelar</string>
+    <string name="ui_15">Copiar para aqui</string>
+    <string name="ui_16">Fechar separador</string>
+    <string name="ui_17">Mais ações</string>
+    <string name="ui_18">Projetos</string>
+    <string name="ui_19">Nome da app</string>
+    <string name="ui_20">Pacote</string>
+    <string name="ui_21">Versão</string>
+    <string name="ui_22">Código da versão</string>
+    <string name="ui_23">Android mínimo</string>
+    <string name="ui_24">Android alvo</string>
+    <string name="ui_25">Orientação</string>
+    <string name="ui_26">Ecrã inteiro</string>
+    <string name="ui_27">Manter o ecrã ligado</string>
+    <string name="ui_28">Permissões</string>
+    <string name="ui_29">Estado da rede</string>
+    <string name="ui_30">Câmara</string>
+    <string name="ui_31">Microfone</string>
+    <string name="ui_32">Localização</string>
+    <string name="ui_33">Vibração</string>
+    <string name="ui_34">Chave de assinatura: exporte-a para poder atualizar as apps depois de reinstalar o JuLogic Studio.</string>
+    <string name="ui_35">Exportar chave</string>
+    <string name="ui_36">Importar chave</string>
+    <string name="ui_37">Projeto sem nome</string>
+    <string name="ui_38">Novo ficheiro</string>
+    <string name="ui_39">Guardar projeto</string>
+    <string name="ui_40">Sair do projeto</string>
+    <string name="ui_41">Executar em ecrã inteiro</string>
+    <string name="ui_42">Compilar APK</string>
+    <string name="ui_43">Só editor</string>
+    <string name="ui_44">Editor e pré-visualização</string>
+    <string name="ui_45">Só pré-visualização</string>
+    <string name="ui_46">PRÉ-VISUALIZAÇÃO</string>
+    <string name="ui_47">Recarregar pré-visualização</string>
+    <string name="ui_48">Mais opções da pré-visualização</string>
+    <string name="ui_49">Arraste para redimensionar a pré-visualização e o editor</string>
+    <string name="ui_50">Desfazer</string>
+    <string name="ui_51">Refazer</string>
+    <string name="ui_52">Copiar selecção</string>
+    <string name="ui_53">Pesquisar e substituir</string>
+    <string name="ui_54">Indentar</string>
+    <string name="ui_55">Remover indentação</string>
+    <string name="ui_56">CONSOLA</string>
+    <string name="ui_57">Copiar tudo</string>
+    <string name="ui_58">Exportar e partilhar registos</string>
+    <string name="ui_59">Limpar</string>
+    <string name="ui_60">Recolher painel</string>
+    <string name="ui_61">Tudo</string>
+    <string name="ui_62">Erros</string>
+    <string name="ui_63">Avisos</string>
+    <string name="ui_64">Registos</string>
+    <string name="ui_65">Sem registos ainda. Execute o projeto ou escreva uma expressão abaixo.</string>
+    <string name="ui_66">Executar JavaScript…</string>
+    <string name="ui_67">Executar expressão</string>
+    <string name="ui_68">Lin 1, Col 1</string>
+    <string name="ui_69">Sem alterações</string>
+    <string name="ui_70">PROJETO ACTIVO</string>
+    <string name="ui_71">FICHEIROS</string>
+    <string name="ui_72">Nova pasta</string>
+    <string name="ui_73">PROJETO</string>
+    <string name="ui_74">Novo projeto</string>
+    <string name="ui_75">Tamanho da fonte</string>
+    <string name="ui_76">Diminuir fonte</string>
+    <string name="ui_77">Aumentar fonte</string>
+    <string name="ui_78">Executar automaticamente</string>
+    <string name="ui_79">Tema do editor</string>
+    <string name="ui_80">AÇÕES</string>
+    <string name="ui_81">Guardar ZIP</string>
+    <string name="ui_82">Definições</string>
+    <string name="language_title">Idioma</string>
+    <string name="language_system">Predefinição do sistema</string>
+</resources>

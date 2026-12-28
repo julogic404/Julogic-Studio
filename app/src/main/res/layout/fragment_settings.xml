@@ -334,6 +334,17 @@
             </LinearLayout>
 
 
+            <Button
+                android:id="@+id/btn_language"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_pill_outline"
+                android:text="@string/language_title"
+                android:textAllCaps="false"
+                android:textColor="@color/text_foreground"
+                android:paddingVertical="12dp" />
+
             <!-- Restaurar predefinições -->
             <Button
                 android:id="@+id/btn_reset_settings"

@@ -76,7 +76,7 @@
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:ellipsize="end"
-                    android:text="Projeto sem nome"
+                    android:text="@string/ui_37"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_foreground" />
@@ -99,7 +99,7 @@
                 android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_new_file"
-                android:contentDescription="Novo ficheiro"
+                android:contentDescription="@string/ui_38"
                 app:tint="@color/text_muted"
                 android:padding="8dp" />
 
@@ -109,7 +109,7 @@
                 android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_save"
-                android:contentDescription="Guardar projeto"
+                android:contentDescription="@string/ui_39"
                 app:tint="@color/text_muted"
                 android:padding="8dp" />
 
@@ -124,7 +124,7 @@
                 android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_logout"
-                android:contentDescription="Sair do projeto"
+                android:contentDescription="@string/ui_40"
                 app:tint="@color/destructive"
                 android:padding="8dp"
                 android:visibility="gone" />
@@ -135,7 +135,7 @@
                 android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_olho_telemovel"
-                android:contentDescription="Executar em ecrã inteiro"
+                android:contentDescription="@string/ui_41"
                 android:padding="6dp"
                 app:tint="@color/primary" />
 
@@ -147,7 +147,7 @@
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_run_button"
                 android:src="@drawable/ic_play"
-                android:contentDescription="Compilar APK"
+                android:contentDescription="@string/ui_42"
                 android:scaleType="fitCenter"
                 app:tint="@color/on_primary"
                 android:padding="7dp" />
@@ -193,21 +193,21 @@
                     android:id="@+id/btn_view_editor"
                     style="@style/SegmentButton"
                     android:src="@drawable/ic_code"
-                    android:contentDescription="Só editor"
+                    android:contentDescription="@string/ui_43"
                     app:tint="@color/segment_icon" />
 
                 <ImageButton
                     android:id="@+id/btn_view_split"
                     style="@style/SegmentButton"
                     android:src="@drawable/ic_split"
-                    android:contentDescription="Editor e pré-visualização"
+                    android:contentDescription="@string/ui_44"
                     app:tint="@color/segment_icon" />
 
                 <ImageButton
                     android:id="@+id/btn_view_preview"
                     style="@style/SegmentButton"
                     android:src="@drawable/ic_eye"
-                    android:contentDescription="Só pré-visualização"
+                    android:contentDescription="@string/ui_45"
                     app:tint="@color/segment_icon" />
             </LinearLayout>
         </LinearLayout>
@@ -369,7 +369,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="PRÉ-VISUALIZAÇÃO"
+                        android:text="@string/ui_46"
                         android:textSize="10sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.12"
@@ -381,7 +381,7 @@
                         android:layout_height="28dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_refresh"
-                        android:contentDescription="Recarregar pré-visualização"
+                        android:contentDescription="@string/ui_47"
                         app:tint="@color/text_muted"
                         android:padding="6dp" />
 
@@ -391,7 +391,7 @@
                         android:layout_height="28dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_more_vert"
-                        android:contentDescription="Mais opções da pré-visualização"
+                        android:contentDescription="@string/ui_48"
                         app:tint="@color/text_muted"
                         android:padding="6dp" />
                 </LinearLayout>
@@ -419,7 +419,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="18dp"
                 android:background="@color/editor_header"
-                android:contentDescription="Arraste para redimensionar a pré-visualização e o editor"
+                android:contentDescription="@string/ui_49"
                 android:focusable="false">
 
                 <View
@@ -524,41 +524,41 @@
                             android:id="@+id/btn_toolbar_undo"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_undo"
-                            android:contentDescription="Desfazer"
+                            android:contentDescription="@string/ui_50"
                             app:tint="@color/text_muted" />
 
                         <ImageButton
                             android:id="@+id/btn_toolbar_redo"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_redo"
-                            android:contentDescription="Refazer"
+                            android:contentDescription="@string/ui_51"
                             app:tint="@color/text_muted" />
 
                         <ImageButton
                             android:id="@+id/btn_toolbar_copy"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_copy"
-                            android:contentDescription="Copiar selecção"
+                            android:contentDescription="@string/ui_52"
                             app:tint="@color/text_muted" />
 
                         <ImageButton
                             android:id="@+id/btn_toolbar_search"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_pesquisar"
-                            android:contentDescription="Pesquisar e substituir" />
+                            android:contentDescription="@string/ui_53" />
 
                         <ImageButton
                             android:id="@+id/btn_toolbar_indent"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_indent"
-                            android:contentDescription="Indentar"
+                            android:contentDescription="@string/ui_54"
                             app:tint="@color/text_muted" />
 
                         <ImageButton
                             android:id="@+id/btn_toolbar_outdent"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_outdent"
-                            android:contentDescription="Remover indentação"
+                            android:contentDescription="@string/ui_55"
                             app:tint="@color/text_muted" />
 
                         <View
@@ -678,7 +678,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:duplicateParentState="true"
-                            android:text="CONSOLA"
+                            android:text="@string/ui_56"
                             android:textColor="@color/panel_tab_text"
                             android:textSize="10sp"
                             android:textStyle="bold"
@@ -769,7 +769,7 @@
                                         app:tint="@color/text_muted"
                                         android:padding="5dp"
                                         android:layout_marginStart="8dp"
-                                        android:contentDescription="Copiar tudo" />
+                                        android:contentDescription="@string/ui_57" />
 
                                     <ImageButton
                                         android:id="@+id/btn_console_export"
@@ -780,7 +780,7 @@
                                         app:tint="@color/text_muted"
                                         android:padding="5dp"
                                         android:layout_marginStart="2dp"
-                                        android:contentDescription="Exportar e partilhar registos" />
+                                        android:contentDescription="@string/ui_58" />
 
                                     <ImageButton
                                         android:id="@+id/btn_console_clear"
@@ -791,7 +791,7 @@
                                         app:tint="@color/text_muted"
                                         android:padding="5dp"
                                         android:layout_marginStart="2dp"
-                                        android:contentDescription="Limpar" />
+                                        android:contentDescription="@string/ui_59" />
 
                     </LinearLayout>
 
@@ -801,7 +801,7 @@
                         android:layout_height="30dp"
                         android:layout_marginStart="4dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Recolher painel"
+                        android:contentDescription="@string/ui_60"
                         android:padding="7dp"
                         android:src="@drawable/ic_chevron_down"
                         app:tint="@color/text_muted" />
@@ -824,11 +824,11 @@
                                 android:paddingTop="4dp"
                                 android:paddingBottom="4dp">
 
-                                <TextView android:id="@+id/chip_filter_all" style="@style/ConsoleChip" android:text="Tudo" />
-                                <TextView android:id="@+id/chip_filter_error" style="@style/ConsoleChip" android:text="Erros" />
-                                <TextView android:id="@+id/chip_filter_warn" style="@style/ConsoleChip" android:text="Avisos" />
+                                <TextView android:id="@+id/chip_filter_all" style="@style/ConsoleChip" android:text="@string/ui_61" />
+                                <TextView android:id="@+id/chip_filter_error" style="@style/ConsoleChip" android:text="@string/ui_62" />
+                                <TextView android:id="@+id/chip_filter_warn" style="@style/ConsoleChip" android:text="@string/ui_63" />
                                 <TextView android:id="@+id/chip_filter_info" style="@style/ConsoleChip" android:text="Info" />
-                                <TextView android:id="@+id/chip_filter_log" style="@style/ConsoleChip" android:text="Registos" />
+                                <TextView android:id="@+id/chip_filter_log" style="@style/ConsoleChip" android:text="@string/ui_64" />
                             </LinearLayout>
                         </HorizontalScrollView>
 
@@ -855,7 +855,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_gravity="center"
-                                    android:text="Sem registos ainda. Execute o projeto ou escreva uma expressão abaixo."
+                                    android:text="@string/ui_65"
                                     android:textColor="@color/text_muted"
                                     android:textSize="11sp"
                                     android:fontFamily="monospace"
@@ -903,7 +903,7 @@
                                         android:layout_weight="1"
                                         android:layout_marginStart="8dp"
                                         android:background="@null"
-                                        android:hint="Executar JavaScript…"
+                                        android:hint="@string/ui_66"
                                         android:textColorHint="@color/text_dim"
                                         android:textColor="@color/editor_text"
                                         android:textSize="12sp"
@@ -923,7 +923,7 @@
                                     android:layout_marginStart="4dp"
                                     android:background="?attr/selectableItemBackgroundBorderless"
                                     android:src="@drawable/ic_play"
-                                    android:contentDescription="Executar expressão"
+                                    android:contentDescription="@string/ui_67"
                                     app:tint="@color/primary"
                                     android:padding="9dp" />
                             </LinearLayout>
@@ -968,7 +968,7 @@
                 <TextView
                     android:id="@+id/tv_status_cursor"
                     style="@style/StatusText"
-                    android:text="Lin 1, Col 1" />
+                    android:text="@string/ui_68" />
 
                 <TextView
                     style="@style/StatusText"
@@ -1018,7 +1018,7 @@
                 <TextView
                     android:id="@+id/tv_status_saved"
                     style="@style/StatusText"
-                    android:text="Sem alterações" />
+                    android:text="@string/ui_69" />
 
                 <TextView
                     android:id="@+id/tv_status_lang"
@@ -1085,7 +1085,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PROJETO ACTIVO"
+                    android:text="@string/ui_70"
                     android:textSize="9sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.15"
@@ -1098,7 +1098,7 @@
                     android:layout_marginTop="4dp"
                     android:maxLines="1"
                     android:ellipsize="end"
-                    android:text="Projeto sem nome"
+                    android:text="@string/ui_37"
                     android:textSize="15sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_foreground" />
@@ -1126,7 +1126,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="FICHEIROS"
+                    android:text="@string/ui_71"
                     android:textSize="10sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.15"
@@ -1138,7 +1138,7 @@
                     android:layout_height="34dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_new_file"
-                    android:contentDescription="Novo ficheiro"
+                    android:contentDescription="@string/ui_38"
                     app:tint="@color/text_muted"
                     android:padding="8dp" />
 
@@ -1148,7 +1148,7 @@
                     android:layout_height="34dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_folder_plus"
-                    android:contentDescription="Nova pasta"
+                    android:contentDescription="@string/ui_72"
                     app:tint="@color/text_muted"
                     android:padding="8dp" />
             </LinearLayout>
@@ -1161,16 +1161,16 @@
                 android:orientation="vertical" />
 
             <!-- PROJETO -->
-            <TextView style="@style/DrawerSection" android:text="PROJETO" />
+            <TextView style="@style/DrawerSection" android:text="@string/ui_73" />
 
             <LinearLayout android:id="@+id/nav_btn_new_project" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_folder_plus" app:tint="@color/primary" />
-                <TextView style="@style/DrawerItemLabel" android:text="Novo projeto" />
+                <TextView style="@style/DrawerItemLabel" android:text="@string/ui_74" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_projects" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_folder" app:tint="@color/text_muted" />
-                <TextView style="@style/DrawerItemLabel" android:text="Projetos" />
+                <TextView style="@style/DrawerItemLabel" android:text="@string/ui_18" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_templates" style="@style/DrawerItem">
@@ -1199,7 +1199,7 @@
                     style="@style/DrawerItemLabel"
                     android:layout_width="0dp"
                     android:layout_weight="1"
-                    android:text="Tamanho da fonte" />
+                    android:text="@string/ui_75" />
 
                 <ImageButton
                     android:id="@+id/btn_font_decrease"
@@ -1209,7 +1209,7 @@
                     android:src="@drawable/ic_minus"
                     app:tint="@color/text_foreground"
                     android:padding="7dp"
-                    android:contentDescription="Diminuir fonte" />
+                    android:contentDescription="@string/ui_76" />
 
                 <TextView
                     android:id="@+id/tv_font_size"
@@ -1228,7 +1228,7 @@
                     android:src="@drawable/ic_plus"
                     app:tint="@color/text_foreground"
                     android:padding="7dp"
-                    android:contentDescription="Aumentar fonte" />
+                    android:contentDescription="@string/ui_77" />
             </LinearLayout>
 
             <LinearLayout
@@ -1249,7 +1249,7 @@
                     style="@style/DrawerItemLabel"
                     android:layout_width="0dp"
                     android:layout_weight="1"
-                    android:text="Executar automaticamente" />
+                    android:text="@string/ui_78" />
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
                     android:id="@+id/switch_auto_run"
@@ -1270,7 +1270,7 @@
                     style="@style/DrawerItemLabel"
                     android:layout_width="0dp"
                     android:layout_weight="1"
-                    android:text="Tema do editor" />
+                    android:text="@string/ui_79" />
 
                 <TextView
                     android:id="@+id/tv_theme_name"
@@ -1281,26 +1281,26 @@
             </LinearLayout>
 
             <!-- AÇÕES -->
-            <TextView style="@style/DrawerSection" android:text="AÇÕES" />
+            <TextView style="@style/DrawerSection" android:text="@string/ui_80" />
 
             <LinearLayout android:id="@+id/nav_btn_search" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_pesquisar" app:tint="@color/text_muted" />
-                <TextView style="@style/DrawerItemLabel" android:text="Pesquisar e substituir" />
+                <TextView style="@style/DrawerItemLabel" android:text="@string/ui_53" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_download" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_download" app:tint="@color/text_muted" />
-                <TextView style="@style/DrawerItemLabel" android:text="Guardar ZIP" />
+                <TextView style="@style/DrawerItemLabel" android:text="@string/ui_81" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_settings" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_settings" app:tint="@color/text_muted" />
-                <TextView style="@style/DrawerItemLabel" android:text="Definições" />
+                <TextView style="@style/DrawerItemLabel" android:text="@string/ui_82" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_close_project" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_logout" app:tint="@color/destructive" />
-                <TextView style="@style/DrawerItemLabel" android:text="Sair do projeto" android:textColor="@color/destructive" />
+                <TextView style="@style/DrawerItemLabel" android:text="@string/ui_40" android:textColor="@color/destructive" />
             </LinearLayout>
 
             <View

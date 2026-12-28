@@ -16,6 +16,9 @@
 
 package ao.julogic.codestudio
 
+import ao.julogic.codestudio.util.AppDialog
+import androidx.core.os.LocaleListCompat
+import androidx.appcompat.app.AppCompatDelegate
 import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -30,6 +33,20 @@ class SettingsFragment : Fragment() {
 
     private var _binding: FragmentSettingsBinding? = null
     private val binding get() = _binding!!
+
+    private fun escolherIdioma() {
+        val codigos = listOf("", "pt", "en")
+        val nomes = arrayOf(getString(R.string.language_system), "Português", "English")
+        val atual = AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore('-')
+        AppDialog.builder(requireContext())
+            .setTitle(R.string.language_title)
+            .setSingleChoiceItems(nomes, codigos.indexOf(atual).coerceAtLeast(0)) { dialogo, i ->
+                dialogo.dismiss()
+                // O Android recria o ecrã já no idioma escolhido
+                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(codigos[i]))
+            }
+            .show()
+    }
 
     companion object {
         const val PREFS = "codestudio_settings"
@@ -99,6 +116,7 @@ class SettingsFragment : Fragment() {
         })
 
         
+        binding.btnLanguage.setOnClickListener { escolherIdioma() }
         binding.btnClearRemoteTemplates.setOnClickListener {
             RemoteTemplatesStore.clear(requireContext())
             Toast.makeText(requireContext(), R.string.settings_cleared, Toast.LENGTH_SHORT).show()

@@ -25,7 +25,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:autofillHints=""
-        android:hint="Procurar"
+        android:hint="@string/ui_05"
         android:inputType="textNoSuggestions"
         android:textColor="@color/text_foreground"
         android:textColorHint="@color/text_muted"
@@ -36,7 +36,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:autofillHints=""
-        android:hint="Substituir por"
+        android:hint="@string/ui_06"
         android:inputType="textNoSuggestions"
         android:textColor="@color/text_foreground"
         android:textColorHint="@color/text_muted"
@@ -55,7 +55,7 @@
             android:layout_weight="1"
             android:ellipsize="middle"
             android:singleLine="true"
-            android:text="Este ficheiro"
+            android:text="@string/ui_07"
             android:textColor="@color/text_foreground"
             android:textSize="13sp" />
 
@@ -64,7 +64,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Projeto inteiro"
+            android:text="@string/ui_08"
             android:textColor="@color/text_foreground"
             android:textSize="13sp" />
     </RadioGroup>
@@ -79,7 +79,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Maiúsculas (Aa)"
+            android:text="@string/ui_09"
             android:textColor="@color/text_muted"
             android:textSize="12sp" />
 
@@ -88,7 +88,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Palavra inteira"
+            android:text="@string/ui_10"
             android:textColor="@color/text_muted"
             android:textSize="12sp" />
     </LinearLayout>
@@ -111,7 +111,7 @@
             android:id="@+id/pesq_substituir_tudo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Substituir tudo"
+            android:text="@string/ui_11"
             android:textAllCaps="false"
             android:textSize="12sp" />
     </LinearLayout>
