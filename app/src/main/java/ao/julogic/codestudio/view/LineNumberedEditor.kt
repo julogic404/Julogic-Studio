@@ -1,5 +1,23 @@
+/*
+ * Copyright 2026 JuLogic 404
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package ao.julogic.codestudio.view
 
+import kotlin.math.roundToInt
+import android.view.ScaleGestureDetector
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -133,6 +151,7 @@ class LineNumberedEditor @JvmOverloads constructor(
 
     private fun safeUpdateGutterWidth() {
         try {
+            lineNumberPaint.textSize = textSize * 0.85f
             val digits = totalLines.toString().length.coerceAtLeast(2)
             gutterWidth = (lineNumberPaint.measureText("0".repeat(digits))).toInt() + gutterPadding * 3 + foldColumnPx()
             setPadding(
@@ -277,7 +296,6 @@ class LineNumberedEditor @JvmOverloads constructor(
         try {
             val l = layout
             val txt = text
-            lineNumberPaint.textSize = textSize * 0.85f
 
             // Fundo do gutter e divisória
             canvas.drawRect(
@@ -762,7 +780,76 @@ class LineNumberedEditor @JvmOverloads constructor(
         if (foldReady && userScrolled) post(clampScrollRunnable)
     }
 
+    // ---- pinça (dois dedos) para aumentar/diminuir a letra
+
+    /** Chamado quando a pinça muda o tamanho da letra (em sp). */
+    var onFontSizeChanged: ((sp: Int) -> Unit)? = null
+
+    private var pinching = false
+    private var pinchSize = 0f
+
+    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            pinchSize = textSize / resources.displayMetrics.scaledDensity
+            return true
+        }
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            pinchSize = (pinchSize * detector.scaleFactor).coerceIn(MIN_FONT_SP.toFloat(), MAX_FONT_SP.toFloat())
+            applyFontSize(pinchSize.roundToInt(), detector.focusY)
+            return true
+        }
+    }).apply {
+        // Sem isto, um toque duplo seguido de arrasto também mudaria o tamanho
+        isQuickScaleEnabled = false
+    }
+
+    /** Muda o tamanho mantendo debaixo dos dedos a mesma linha do texto. */
+    private fun applyFontSize(sp: Int, focusY: Float) {
+        if (sp == (textSize / resources.displayMetrics.scaledDensity).roundToInt()) return
+        val before = layout ?: return
+        val offset = before.getLineStart(before.getLineForVertical((scrollY + focusY).toInt()))
+        userScrolled = true
+        textSize = sp.toFloat()
+        onFontSizeChanged?.invoke(sp)
+        post {
+            val after = layout ?: return@post
+            val top = after.getLineTop(after.getLineForOffset(offset.coerceAtMost(length())))
+            val max = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+            scrollTo(scrollX, (top - focusY.toInt()).coerceIn(0, max))
+        }
+    }
+
+    override fun setTextSize(unit: Int, size: Float) {
+        super.setTextSize(unit, size)
+        // A largura da margem dos números acompanha a letra
+        if (foldReady && initialized) safeUpdateGutterWidth()
+    }
+
+    /** true enquanto o gesto for de dois dedos: não move o cursor, não selecciona nem faz scroll. */
+    private fun handlePinch(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) pinching = false
+        if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && !pinching) {
+            pinching = true
+            foldDown = null
+            thumbDragging = false
+            parent?.requestDisallowInterceptTouchEvent(true)
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.onTouchEvent(cancel)
+            cancel.recycle()
+        }
+        if (!pinching) return false
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            pinching = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (handlePinch(event)) return true
         // 1) arrastar o polegar da barra de scroll
         if (handleScrub(event)) return true
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -870,6 +957,10 @@ class LineNumberedEditor @JvmOverloads constructor(
     private var foldReady = true
 
     companion object {
+        /** Limites do tamanho da letra, iguais nos botões, nas Definições e na pinça. */
+        const val MIN_FONT_SP = 10
+        const val MAX_FONT_SP = 24
+
         /** Acima disto não se procuram zonas recolhíveis (evita trabalho inútil em ficheiros enormes). */
         private const val FOLD_MAX_CHARS = 1_500_000
         private val foldExecutor = Executors.newSingleThreadExecutor { r ->

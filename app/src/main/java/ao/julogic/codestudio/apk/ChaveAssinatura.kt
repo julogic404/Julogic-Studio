@@ -1,12 +1,31 @@
+/*
+ * Copyright 2026 JuLogic 404
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package ao.julogic.codestudio.apk
 
+import android.content.Context
+import ao.julogic.codestudio.model.apk.Chaves
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import com.android.apksig.ApkSigner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.math.BigInteger
 import java.security.KeyPairGenerator
-import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.SecureRandom
@@ -15,13 +34,15 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 /**
- * Chave com que as APKs geradas são assinadas, num ficheiro PKCS12. Uma atualização de uma app só
- * instala se for assinada com a mesma chave: por isso o ficheiro pode ser exportado e importado.
+ * Chave com que as APKs geradas são assinadas. Uma atualização de uma app só instala se for assinada
+ * com a mesma chave: por isso pode ser exportada e importada.
+ *
+ * Fica em noBackupFilesDir (fora das cópias de segurança), com uma palavra-passe aleatória.
  */
-class ChaveAssinatura private constructor(private val chave: PrivateKey, private val certificado: X509Certificate) {
+class ChaveAssinatura private constructor(private val chave: Chaves.Chave) {
 
     fun assinar(entrada: File, saida: File, minSdk: Int) {
-        val assinante = ApkSigner.SignerConfig.Builder("julogic", chave, listOf(certificado)).build()
+        val assinante = ApkSigner.SignerConfig.Builder("julogic", chave.privada, chave.cadeia.toList()).build()
         ApkSigner.Builder(listOf(assinante))
             .setInputApk(entrada)
             .setOutputApk(saida)
@@ -33,34 +54,57 @@ class ChaveAssinatura private constructor(private val chave: PrivateKey, private
     }
 
     companion object {
-        /** A palavra-passe dos ficheiros exportados (o apksigner e o keytool pedem-na). */
-        const val SENHA = "julogic"
-        private const val ALIAS = "julogic"
+        /** Palavra-passe fixa das versões anteriores; só serve para migrar a chave antiga. */
+        private const val SENHA_ANTIGA = "julogic"
 
-        fun abrir(dados: ByteArray): ChaveAssinatura {
-            val cofre = KeyStore.getInstance("PKCS12")
-            cofre.load(ByteArrayInputStream(dados), SENHA.toCharArray())
-            val alias = cofre.aliases().asSequence().first { cofre.isKeyEntry(it) }
-            return ChaveAssinatura(
-                cofre.getKey(alias, SENHA.toCharArray()) as PrivateKey,
-                cofre.getCertificate(alias) as X509Certificate
-            )
-        }
+        private fun ficheiro(ctx: Context) = File(ctx.noBackupFilesDir, "chaves/julogic.chave")
+        private fun antigo(ctx: Context) = File(ctx.filesDir, "chaves/julogic.p12")
 
-        fun obter(ficheiro: File): ChaveAssinatura {
-            if (!ficheiro.exists()) {
-                ficheiro.parentFile?.mkdirs()
-                ficheiro.writeBytes(criar())
+        /** A chave guardada; migra a antiga ou cria uma nova se não houver nenhuma. */
+        @Synchronized
+        fun obter(ctx: Context): ChaveAssinatura {
+            val atual = ficheiro(ctx)
+            val velho = antigo(ctx)
+            if (!atual.exists()) {
+                val chave = if (velho.exists()) {
+                    Chaves.abrir(velho.readBytes(), SENHA_ANTIGA.toCharArray(), null, null)
+                } else {
+                    criar()
+                }
+                guardar(ctx, chave)
             }
-            return abrir(ficheiro.readBytes())
+            velho.delete()
+            return DataInputStream(atual.inputStream()).use { entrada ->
+                val senha = entrada.readUTF().toCharArray()
+                ChaveAssinatura(Chaves.abrir(entrada.readBytes(), senha, null, null))
+            }
         }
 
-        private fun criar(): ByteArray {
+        /** PKCS12 protegido com a palavra-passe escolhida pelo utilizador. */
+        fun exportar(ctx: Context, senha: CharArray): ByteArray = Chaves.paraPkcs12(obter(ctx).chave, senha)
+
+        /** Aceita JKS, PKCS12 ou BKS. Só substitui a chave atual se o ficheiro abrir. */
+        @Synchronized
+        fun importar(ctx: Context, dados: ByteArray, senha: CharArray, alias: String?, senhaChave: CharArray?) {
+            guardar(ctx, Chaves.abrir(dados, senha, alias, senhaChave))
+            antigo(ctx).delete()
+        }
+
+        private fun guardar(ctx: Context, chave: Chaves.Chave) {
+            val aleatorio = ByteArray(24).also { SecureRandom().nextBytes(it) }
+            val senha = aleatorio.joinToString("") { "%02x".format(it) }
+            val destino = ficheiro(ctx).apply { parentFile?.mkdirs() }
+            val parte = File(destino.path + ".parte")
+            DataOutputStream(parte.outputStream()).use {
+                it.writeUTF(senha)
+                it.write(Chaves.paraPkcs12(chave, senha.toCharArray()))
+            }
+            check(parte.renameTo(destino)) { "Não foi possível guardar a chave" }
+        }
+
+        private fun criar(): Chaves.Chave {
             val par = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }.generateKeyPair()
-            val cofre = KeyStore.getInstance("PKCS12")
-            cofre.load(null, null)
-            cofre.setKeyEntry(ALIAS, par.private, SENHA.toCharArray(), arrayOf(autoAssinado(par.public, par.private)))
-            return ByteArrayOutputStream().also { cofre.store(it, SENHA.toCharArray()) }.toByteArray()
+            return Chaves.Chave(par.private, arrayOf(autoAssinado(par.public, par.private)))
         }
 
         // Certificado X.509 mínimo em DER: o Android não traz uma API para o criar fora do KeyStore

@@ -1,3 +1,19 @@
+/*
+ * Copyright 2026 JuLogic 404
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package ao.julogic.codestudio.update
 
 import android.content.Context
@@ -37,13 +53,13 @@ enum class UpdateError { CONNECTION, SERVER }
  * (declarada em `app/build.gradle.kts`).
  *
  * Endpoints:
- *   - `<base>/app-versao.json`  → nova versão da APK
- *   - `<base>/templates.json`   → novos templates
+ *   - `<base>/jcs.json`  → nova versão da APK
+ *   - `<base>/jcs-temas.json`   → novos templates
  *
  * Ver `EmptyActivity/docs/update-schemas/` para o schema JSON.
  *
  * Suporte a `force:true` + cache local:
- *   Sempre que o endpoint `app-versao.json` responde com sucesso, o JSON
+ *   Sempre que o endpoint `jcs.json` responde com sucesso, o JSON
  *   bruto é guardado em `filesDir/app_version_cache.json`. Assim, se
  *   uma versão obrigatória (`force:true`) for anunciada e o utilizador
  *   desligar a internet a seguir, o app continua a bloquear via cache
@@ -52,7 +68,7 @@ enum class UpdateError { CONNECTION, SERVER }
 object UpdateService {
 
     private const val PREFS = "codestudio_updates"
-    private const val KEY_TEMPLATES_VERSION = "templates_version"
+    private const val KEY_TEMPLATES_VERSION = "templates_version_jcs"
     private const val APP_CACHE_FILE = "app_version_cache.json"
     private const val TIMEOUT_MS = 8000
 
@@ -77,7 +93,7 @@ object UpdateService {
         val appCtx = context.applicationContext
         executor.execute {
             try {
-                val raw = fetch(base() + "app-versao.json")
+                val raw = fetch(base() + "jcs.json")
                 // Cache imediato do JSON bruto (para bloqueio offline).
                 runCatching { File(appCtx.filesDir, APP_CACHE_FILE).writeText(raw) }
                 val info = parseAppUpdate(JSONObject(raw))
@@ -91,7 +107,7 @@ object UpdateService {
     }
 
     /**
-     * Lê o último `app-versao.json` que foi descarregado com sucesso.
+     * Lê o último `jcs.json` que foi descarregado com sucesso.
      * Não faz rede. Retorna null se ainda não há cache ou se estiver corrompido.
      */
     fun loadCachedAppUpdate(context: Context): AppUpdateInfo? {
@@ -117,7 +133,7 @@ object UpdateService {
     private fun parseAppUpdate(json: JSONObject): AppUpdateInfo {
         // Campos obrigatórios: sem eles o JSON está errado/incompleto (=> "Erro no servidor").
         if (json.optInt("versionCode", 0) <= 0 || json.optString("versionName").isBlank()) {
-            throw InvalidResponseException("app-versao.json sem versionCode/versionName")
+            throw InvalidResponseException("jcs.json sem versionCode/versionName")
         }
         // Aceita `force` (novo) ou `mandatory` (legado).
         val force = when {
@@ -138,7 +154,7 @@ object UpdateService {
         )
     }
 
-    /** Apaga o cache local de `app-versao.json`. Útil para testes/reset. */
+    /** Apaga o cache local de `jcs.json`. Útil para testes/reset. */
     fun clearAppCache(context: Context) {
         File(context.applicationContext.filesDir, APP_CACHE_FILE).delete()
     }
@@ -154,13 +170,13 @@ object UpdateService {
         val appCtx = context.applicationContext
         executor.execute {
             try {
-                val raw = fetch(base() + "templates.json")
+                val raw = fetch(base() + "jcs-temas.json")
                 val json = JSONObject(raw)
-                if (!json.has("version")) throw InvalidResponseException("templates.json sem version")
+                if (!json.has("version")) throw InvalidResponseException("jcs-temas.json sem version")
                 val version = json.optInt("version", 0)
                 // O array "templates" tem de existir e cada entrada tem de estar completa.
                 val arr = json.optJSONArray("templates")
-                    ?: throw InvalidResponseException("templates.json sem array templates")
+                    ?: throw InvalidResponseException("jcs-temas.json sem array templates")
                 val list = mutableListOf<Template>()
                 for (i in 0 until arr.length()) {
                     val t = arr.optJSONObject(i)
@@ -252,12 +268,12 @@ object UpdateService {
 }
 
 /**
- * Persiste o JSON de templates remotos em `filesDir/remote_templates.json`
+ * Persiste o JSON de templates remotos em `filesDir/remote_jcs-temas.json`
  * e disponibiliza a lista mesclável com os templates built-in.
  */
 object RemoteTemplatesStore {
 
-    private const val FILE = "remote_templates.json"
+    private const val FILE = "remote_jcs-temas.json"
 
     fun save(context: Context, rawJson: String) {
         File(context.filesDir, FILE).writeText(rawJson)
@@ -281,6 +297,6 @@ object RemoteTemplatesStore {
         File(context.filesDir, FILE).delete()
         TemplateStore.limparCache(context)
         context.getSharedPreferences("codestudio_updates", Context.MODE_PRIVATE)
-            .edit().remove("templates_version").apply()
+            .edit().remove("templates_version_jcs").apply()
     }
 }

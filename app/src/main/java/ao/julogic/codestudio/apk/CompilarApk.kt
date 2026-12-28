@@ -1,5 +1,25 @@
+/*
+ * Copyright 2026 JuLogic 404
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package ao.julogic.codestudio.apk
 
+import android.widget.LinearLayout
+import android.widget.EditText
+import android.text.InputType
+import android.provider.DocumentsContract
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -38,8 +58,6 @@ object CompilarApk {
     private const val PREFS = "compilar_apk"
     private val APIS = listOf(21, 23, 24, 26, 28, 29, 30, 33, 34, 35)
     private val ORIENTACOES = listOf("auto" to "Automática", "vertical" to "Vertical", "horizontal" to "Horizontal")
-
-    private fun ficheiroChave(ctx: Context) = File(ctx.filesDir, "chaves/julogic.p12")
 
     fun mostrar(
         ctx: Context,
@@ -235,7 +253,7 @@ object CompilarApk {
             check(destino.isDirectory || destino.mkdirs()) { "Não foi possível criar ${destino.path}" }
             val apk = File(destino, "${ProjectManager.slugify(o.nome)}-${o.versao.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk")
             passo("A preparar a chave de assinatura", 82)
-            val chave = ChaveAssinatura.obter(ficheiroChave(ctx))
+            val chave = ChaveAssinatura.obter(ctx)
             verificar()
             passo("A assinar (${tamanho(porAssinar.length())}); pode demorar", 85)
             // Assina à parte: parar nunca deixa uma APK a meio nem apaga a anterior
@@ -296,26 +314,77 @@ object CompilarApk {
     }
 
     fun exportarChave(ctx: Context, destino: Uri) {
-        try {
-            ChaveAssinatura.obter(ficheiroChave(ctx))
-            requireNotNull(ctx.contentResolver.openOutputStream(destino)).use { saida ->
-                ficheiroChave(ctx).inputStream().use { it.copyTo(saida) }
-            }
-            avisar(ctx, "Chave exportada (palavra-passe: ${ChaveAssinatura.SENHA}). Guarde-a em segurança.")
-        } catch (e: Exception) {
-            avisar(ctx, "Erro ao exportar: ${e.message}")
+        val senha = campo(ctx, "Palavra-passe (mínimo 6 caracteres)", true)
+        val repetir = campo(ctx, "Repetir a palavra-passe", true)
+        var gravada = false
+        val dialogo = pedir(ctx, "Proteger a chave exportada", listOf(senha, repetir), "Exportar") {
+            val texto = senha.text.toString()
+            require(texto.length >= 6) { "Use pelo menos 6 caracteres" }
+            require(texto == repetir.text.toString()) { "As palavras-passe não coincidem" }
+            val dados = ChaveAssinatura.exportar(ctx, texto.toCharArray())
+            requireNotNull(ctx.contentResolver.openOutputStream(destino)).use { it.write(dados) }
+            gravada = true
+            avisar(ctx, "Chave exportada. Guarde o ficheiro e a palavra-passe: não há como recuperá-la.")
+        }
+        // Cancelado: apaga o ficheiro vazio que o seletor já criou
+        dialogo.setOnDismissListener {
+            if (!gravada) runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, destino) }
         }
     }
 
     fun importarChave(ctx: Context, origem: Uri) {
-        try {
-            val dados = requireNotNull(ctx.contentResolver.openInputStream(origem)).use { it.readBytes() }
-            ChaveAssinatura.abrir(dados) // valida antes de substituir
-            ficheiroChave(ctx).apply { parentFile?.mkdirs() }.writeBytes(dados)
-            avisar(ctx, "Chave importada")
+        val dados = try {
+            requireNotNull(ctx.contentResolver.openInputStream(origem)).use { it.readBytes() }
         } catch (e: Exception) {
-            avisar(ctx, "Este ficheiro não é uma chave do JuLogic Studio")
+            avisar(ctx, "Não foi possível ler o ficheiro")
+            return
         }
+        val senha = campo(ctx, "Palavra-passe do ficheiro", true)
+        val alias = campo(ctx, "Alias (opcional se só houver uma chave)", false)
+        val senhaChave = campo(ctx, "Palavra-passe da chave (se for diferente)", true)
+        pedir(ctx, "Importar (substitui a chave atual)", listOf(senha, alias, senhaChave), "Importar") {
+            ChaveAssinatura.importar(
+                ctx, dados, senha.text.toString().toCharArray(),
+                alias.text.toString(), senhaChave.text.toString().toCharArray()
+            )
+            avisar(ctx, "Chave importada")
+        }
+    }
+
+    private fun campo(ctx: Context, dica: String, secreto: Boolean) = EditText(ctx).apply {
+        hint = dica
+        inputType = InputType.TYPE_CLASS_TEXT or
+            if (secreto) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    }
+
+    /** Diálogo que só fecha se [acao] não falhar. */
+    private fun pedir(
+        ctx: Context,
+        titulo: String,
+        campos: List<EditText>,
+        botao: String,
+        acao: () -> Unit
+    ): AlertDialog {
+        val caixa = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            campos.forEach { addView(AppDialog.wrapInput(it)) }
+        }
+        val dialogo = AppDialog.builder(ctx)
+            .setTitle(titulo)
+            .setView(caixa)
+            .setPositiveButton(botao, null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        dialogo.show()
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            try {
+                acao()
+                dialogo.dismiss()
+            } catch (e: Exception) {
+                avisar(ctx, e.message ?: "Não foi possível concluir")
+            }
+        }
+        return dialogo
     }
 
     private fun avisar(ctx: Context, texto: String) = Toast.makeText(ctx, texto, Toast.LENGTH_LONG).show()
