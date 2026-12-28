@@ -239,7 +239,7 @@ private class RangeInputStream(file: File, start: Long, length: Long) : InputStr
  * WebViewClient do preview: serve o projeto através do [WebViewAssetLoader] e abre links
  * externos no navegador do sistema (as páginas do projeto navegam entre si no WebView).
  */
-class PreviewWebViewClient(
+open class PreviewWebViewClient(
     private val context: Context,
     private val sessionProvider: () -> PreviewSession?
 ) : WebViewClient() {

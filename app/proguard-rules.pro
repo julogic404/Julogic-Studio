@@ -24,15 +24,18 @@
 -dontwarn org.jetbrains.annotations.**
 
 # ------------------------------------------------------------
-# View Binding — R8 já lida bem, mas evita warnings.
+# Peso: juntar as classes ofuscadas num só pacote e remover os
+# registos de depuração (Log.v / Log.d) da versão final.
 # ------------------------------------------------------------
--keep class ao.julogic.codestudio.databinding.** { *; }
+-repackageclasses ''
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}
 
 # ------------------------------------------------------------
-# Modelos serializados via JSON (JSONObject reflection-free,
-# mas mantemos os campos usados pelo parser manual).
+# Lidos no ecrã de atualização.
 # ------------------------------------------------------------
--keep class ao.julogic.codestudio.model.** { *; }
 -keep class ao.julogic.codestudio.update.AppUpdateInfo { *; }
 -keep class ao.julogic.codestudio.update.TemplatesUpdateInfo { *; }
 

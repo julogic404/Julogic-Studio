@@ -1,20 +1,20 @@
 package ao.julogic.codestudio
 
 import android.annotation.SuppressLint
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.view.Gravity
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.widget.FrameLayout
-import android.widget.TextView
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -22,29 +22,39 @@ import ao.julogic.codestudio.databinding.ActivityPreviewBinding
 import ao.julogic.codestudio.preview.PreviewHost
 import ao.julogic.codestudio.preview.PreviewWebViewClient
 import ao.julogic.codestudio.preview.TelaCheiaChrome
-import kotlin.math.hypot
 
 /**
- * Executa o projeto activo em ecrã inteiro (sem status bar / action bar).
+ * Executa o projeto activo em ecrã inteiro, com uma barra de navegador.
  *
  * Recebe só o URL da página (`EXTRA_URL`); o conteúdo é servido pelo [PreviewHost.session]
  * publicado pelo editor, por isso não há limite de tamanho do Intent e imagens, fontes,
  * `fetch` e várias páginas funcionam como num servidor.
  *
- * Voltar: recua no histórico das páginas do projeto; sem histórico, exige duplo toque para sair.
- * Pressão prolongada em Voltar sai de imediato.
+ * Gestos: arrastar para a direita volta, para a esquerda avança, para baixo no topo recarrega.
+ * Voltar do sistema: recua no histórico; sem histórico, duplo toque sai. Premido, sai logo.
  */
 class PreviewActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_URL = "extra_url"
         private const val DOUBLE_BACK_INTERVAL_MS = 2000L
+        private const val PREF_COMPUTADOR = "vista_computador"
+        private const val PREF_GESTOS = "gestos"
+        private const val LARGURA_COMPUTADOR = 1280
     }
 
     private lateinit var binding: ActivityPreviewBinding
+    private lateinit var prefs: SharedPreferences
     private var lastBackPress = 0L
     private var telaCheia: TelaCheiaChrome? = null
+    private var inicio = ""
+    private var agenteTelemovel = ""
 
+    private val computador get() = prefs.getBoolean(PREF_COMPUTADOR, false)
+
+    @Volatile private var gestos = true
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityPreviewBinding.inflate(layoutInflater)
@@ -58,21 +68,49 @@ class PreviewActivity : AppCompatActivity() {
             finish()
             return
         }
+        inicio = url
+        prefs = getSharedPreferences("navegador", Context.MODE_PRIVATE)
+        gestos = prefs.getBoolean(PREF_GESTOS, true)
 
-        binding.webview.settings.apply {
+        val web = binding.webview
+        web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
         }
-        binding.webview.webViewClient = PreviewWebViewClient(this) { PreviewHost.session }
-        val chrome = TelaCheiaChrome(this, gerirBarras = false)
-        telaCheia = chrome
-        binding.webview.webChromeClient = chrome
-        binding.webview.loadUrl(url)
+        agenteTelemovel = web.settings.userAgentString
+        aplicarVista(web.settings)
 
-        if (navegacaoPorGestos()) mostrarBotaoVoltar()
-        Toast.makeText(this, "Mantenha Voltar premido para sair", Toast.LENGTH_SHORT).show()
+        val scriptGestos = assets.open("navegacao/gestos.js").bufferedReader().use { it.readText() }
+        web.addJavascriptInterface(Navegacao(), "JLNavegacao")
+        web.webViewClient = object : PreviewWebViewClient(this, { PreviewHost.session }) {
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                binding.endereco.text = url
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                view.evaluateJavascript(scriptGestos, null)
+                if (computador) forcarLargura(view)
+            }
+        }
+        val chrome = TelaCheiaChrome(this, gerirBarras = false)
+        chrome.aoProgresso = { p ->
+            binding.progresso.progress = p
+            binding.progresso.visibility = if (p < 100) View.VISIBLE else View.INVISIBLE
+        }
+        telaCheia = chrome
+        web.webChromeClient = chrome
+        binding.endereco.text = url
+        web.loadUrl(url)
+
+        binding.btnFechar.setOnClickListener { finish() }
+        binding.btnRecarregar.setOnClickListener { web.reload() }
+        binding.btnOpcoes.setOnClickListener { mostrarOpcoes(it) }
+        binding.endereco.setOnClickListener { copiarEndereco() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = voltar()
@@ -81,6 +119,10 @@ class PreviewActivity : AppCompatActivity() {
 
     private fun voltar() {
         if (telaCheia?.sair() == true) return
+        if (binding.barra.visibility != View.VISIBLE) {
+            binding.barra.visibility = View.VISIBLE
+            return
+        }
         if (binding.webview.canGoBack()) {
             binding.webview.goBack()
             return
@@ -103,64 +145,80 @@ class PreviewActivity : AppCompatActivity() {
         return super.onKeyLongPress(keyCode, event)
     }
 
-    private fun navegacaoPorGestos(): Boolean =
-        Settings.Secure.getInt(contentResolver, "navigation_mode", 0) == 2
+    /** Chamado por `navegacao/gestos.js`, numa thread do WebView. */
+    private inner class Navegacao {
+        @JavascriptInterface
+        fun voltar() = agir { if (canGoBack()) goBack() }
 
-    /**
-     * Com gestos não existe botão voltar para premir: mostra um, discreto e arrastável.
-     * Toque = voltar; pressão prolongada = sair.
-     */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun mostrarBotaoVoltar() {
-        val dp = resources.displayMetrics.density
-        val botao = TextView(this).apply {
-            text = "‹"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            contentDescription = "Voltar. Pressão prolongada para sair"
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x66000000)
-            }
-        }
-        val lado = (40 * dp).toInt()
-        (binding.root as FrameLayout).addView(botao, FrameLayout.LayoutParams(lado, lado).apply {
-            leftMargin = (8 * dp).toInt()
-            topMargin = (32 * dp).toInt()
-        })
-        botao.setOnClickListener { voltar() }
-        botao.setOnLongClickListener { finish(); true }
+        @JavascriptInterface
+        fun avancar() = agir { if (canGoForward()) goForward() }
 
-        val folga = ViewConfiguration.get(this).scaledTouchSlop
-        var inicioX = 0f
-        var inicioY = 0f
-        var desvioX = 0f
-        var desvioY = 0f
-        var aArrastar = false
-        botao.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    inicioX = e.rawX
-                    inicioY = e.rawY
-                    desvioX = v.x - e.rawX
-                    desvioY = v.y - e.rawY
-                    aArrastar = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!aArrastar && hypot(e.rawX - inicioX, e.rawY - inicioY) > folga) {
-                        aArrastar = true
-                        v.cancelLongPress()
-                        v.isPressed = false
-                    }
-                    if (aArrastar) {
-                        v.x = (e.rawX + desvioX).coerceIn(0f, (binding.root.width - v.width).toFloat())
-                        v.y = (e.rawY + desvioY).coerceIn(0f, (binding.root.height - v.height).toFloat())
-                    }
-                }
-            }
-            aArrastar // ao arrastar, não conta como toque
+        @JavascriptInterface
+        fun recarregar() = agir { reload() }
+
+        private fun agir(acao: WebView.() -> Unit) {
+            if (gestos) runOnUiThread { if (!isFinishing) binding.webview.acao() }
         }
+    }
+
+    private fun mostrarOpcoes(ancora: View) {
+        val web = binding.webview
+        PopupMenu(this, ancora).apply {
+            fun item(texto: String, ativo: Boolean = true, acao: () -> Unit) =
+                menu.add(texto).apply {
+                    isEnabled = ativo
+                    setOnMenuItemClickListener { acao(); true }
+                }
+            item("← Voltar", web.canGoBack()) { web.goBack() }
+            item("Avançar →", web.canGoForward()) { web.goForward() }
+            item("Página inicial") { web.loadUrl(inicio) }
+            item("Vista de computador") {
+                prefs.edit().putBoolean(PREF_COMPUTADOR, !computador).apply()
+                aplicarVista(web.settings)
+                web.reload()
+            }.apply { isCheckable = true; isChecked = computador }
+            item("Gestos de navegação") {
+                gestos = !gestos
+                prefs.edit().putBoolean(PREF_GESTOS, gestos).apply()
+            }.apply { isCheckable = true; isChecked = gestos }
+            item("Ocultar barra") {
+                binding.barra.visibility = View.GONE
+                Toast.makeText(this@PreviewActivity, "Prima Voltar para mostrar a barra", Toast.LENGTH_SHORT).show()
+            }
+            item("Copiar endereço") { copiarEndereco() }
+            show()
+        }
+    }
+
+    private fun aplicarVista(definicoes: WebSettings) {
+        val pc = computador
+        definicoes.useWideViewPort = pc
+        definicoes.loadWithOverviewMode = pc
+        definicoes.userAgentString = if (!pc) agenteTelemovel else {
+            val versao = Regex("Chrome/[0-9.]+").find(agenteTelemovel)?.value ?: "Chrome/120.0.0.0"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $versao Safari/537.36"
+        }
+    }
+
+    /** As páginas pedem `width=device-width`; na vista de computador troca-se por uma largura fixa. */
+    private fun forcarLargura(web: WebView) {
+        web.evaluateJavascript(
+            "(function(){var m=document.querySelector('meta[name=viewport]');" +
+                "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+                "m.content='width=$LARGURA_COMPUTADOR';})()",
+            null
+        )
+    }
+
+    private fun copiarEndereco() {
+        val area = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        area.setPrimaryClip(ClipData.newPlainText("url", binding.endereco.text))
+        Toast.makeText(this, "Endereço copiado", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterFullscreen() // o menu pode trazer as barras de volta
     }
 
     override fun onDestroy() {
@@ -170,7 +228,6 @@ class PreviewActivity : AppCompatActivity() {
         }
         super.onDestroy()
     }
-
     @Suppress("DEPRECATION")
     private fun enterFullscreen() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -527,6 +527,12 @@
                             app:tint="@color/text_muted" />
 
                         <ImageButton
+                            android:id="@+id/btn_toolbar_search"
+                            style="@style/SymbolIcon"
+                            android:src="@drawable/ic_pesquisar"
+                            android:contentDescription="Pesquisar e substituir" />
+
+                        <ImageButton
                             android:id="@+id/btn_toolbar_indent"
                             style="@style/SymbolIcon"
                             android:src="@drawable/ic_indent"
@@ -1262,9 +1268,19 @@
             <!-- AÇÕES -->
             <TextView style="@style/DrawerSection" android:text="AÇÕES" />
 
+            <LinearLayout android:id="@+id/nav_btn_search" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_pesquisar" app:tint="@color/text_muted" />
+                <TextView style="@style/DrawerItemLabel" android:text="Pesquisar e substituir" />
+            </LinearLayout>
+
             <LinearLayout android:id="@+id/nav_btn_download" style="@style/DrawerItem">
                 <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_download" app:tint="@color/text_muted" />
                 <TextView style="@style/DrawerItemLabel" android:text="Guardar ZIP" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/nav_btn_settings" style="@style/DrawerItem">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_settings" app:tint="@color/text_muted" />
+                <TextView style="@style/DrawerItemLabel" android:text="Definições" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/nav_btn_close_project" style="@style/DrawerItem">

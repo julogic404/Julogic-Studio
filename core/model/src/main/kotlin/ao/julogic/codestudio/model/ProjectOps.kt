@@ -59,11 +59,12 @@ object ProjectOps {
     ): OpResult {
         val path = ProjectPaths.normalize(rawPath) ?: return OpResult.fail(INVALID_NAME)
         validateNewPath(files, folders, assets, path)?.let { return OpResult.fail(it) }
+        val type = FileType.fromExtension(ProjectPaths.extension(path))
         files.add(
             ProjectFile(
                 name = path,
-                type = FileType.fromExtension(ProjectPaths.extension(path)),
-                content = content
+                type = type,
+                content = content.ifEmpty { if (type == FileType.HTML) ModeloHtml.novo() else "" }
             )
         )
         return OpResult.ok(path)

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -21,8 +22,15 @@ class TelaCheiaChrome(
     private val gerirBarras: Boolean,
 ) : WebChromeClient() {
 
+    /** Progresso do carregamento da página (0–100). */
+    var aoProgresso: ((Int) -> Unit)? = null
+
     private var vista: View? = null
     private var resposta: CustomViewCallback? = null
+
+    override fun onProgressChanged(view: WebView, newProgress: Int) {
+        aoProgresso?.invoke(newProgress)
+    }
 
     override fun onShowCustomView(view: View, callback: CustomViewCallback) {
         if (vista != null) {

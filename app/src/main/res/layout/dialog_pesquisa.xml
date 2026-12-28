@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp">
+
+    <EditText
+        android:id="@+id/pesq_texto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:autofillHints=""
+        android:hint="Procurar"
+        android:inputType="textNoSuggestions"
+        android:textColor="@color/text_foreground"
+        android:textColorHint="@color/text_muted"
+        android:textSize="14sp" />
+
+    <EditText
+        android:id="@+id/pesq_novo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:autofillHints=""
+        android:hint="Substituir por"
+        android:inputType="textNoSuggestions"
+        android:textColor="@color/text_foreground"
+        android:textColorHint="@color/text_muted"
+        android:textSize="14sp" />
+
+    <RadioGroup
+        android:id="@+id/pesq_ambito"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/pesq_ficheiro"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:text="Este ficheiro"
+            android:textColor="@color/text_foreground"
+            android:textSize="13sp" />
+
+        <RadioButton
+            android:id="@+id/pesq_projeto"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Projeto inteiro"
+            android:textColor="@color/text_foreground"
+            android:textSize="13sp" />
+    </RadioGroup>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <CheckBox
+            android:id="@+id/pesq_maiusculas"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Maiúsculas (Aa)"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/pesq_palavra"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Palavra inteira"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/pesq_estado"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/pesq_substituir_tudo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Substituir tudo"
+            android:textAllCaps="false"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/pesq_lista"
+        android:layout_width="match_parent"
+        android:layout_height="260dp" />
+</LinearLayout>

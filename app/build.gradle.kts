@@ -15,6 +15,9 @@ val hasReleaseSigning = storeFileProp.isNotBlank() &&
         keyPasswordProp.isNotBlank() &&
         file(storeFileProp).exists()
 
+// -Pjulogic.separarAbi=true gera também uma APK por arquitetura, cerca de metade do peso
+val separarAbi = (findProperty("julogic.separarAbi") as String?).toBoolean()
+
 android {
     namespace = "ao.julogic.codestudio"
     compileSdk = 36
@@ -60,6 +63,25 @@ android {
                 keyPassword = keyPasswordProp
             }
         }
+    }
+
+    // Só os textos em português (e os por omissão): as bibliotecas trazem dezenas de idiomas
+    androidResources {
+        localeFilters += listOf("pt")
+    }
+
+    splits {
+        abi {
+            isEnable = separarAbi
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true // a atualização dentro da app usa esta
+        }
+    }
+
+    // A lista cifrada de dependências só serve à Google Play
+    dependenciesInfo {
+        includeInApk = false
     }
 
     lint {
@@ -122,6 +144,16 @@ abstract class CopiarModeloApk : DefaultTask() {
 
 androidComponents {
     onVariants { variante ->
+        if (variante.buildType == "release") {
+            // Telemóveis são ARM: as bibliotecas x86 só pesam
+            variante.packaging.jniLibs.excludes.add("**/x86/*.so")
+            variante.packaging.jniLibs.excludes.add("**/x86_64/*.so")
+            variante.packaging.resources.excludes.add("META-INF/*.version")
+            variante.packaging.resources.excludes.add("META-INF/**/LICENSE*")
+            variante.packaging.resources.excludes.add("DebugProbesKt.bin")
+            variante.packaging.resources.excludes.add("kotlin-tooling-metadata.json")
+            variante.packaging.resources.excludes.add("kotlin/**")
+        }
         val nome = variante.name.replaceFirstChar { it.uppercase() }
         val copiar = tasks.register<CopiarModeloApk>("copiarModeloApk$nome") {
             dependsOn(":webshell:assembleRelease")

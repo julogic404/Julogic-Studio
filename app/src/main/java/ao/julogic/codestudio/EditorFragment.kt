@@ -57,6 +57,7 @@ import ao.julogic.codestudio.model.ModuleProject
 import ao.julogic.codestudio.model.PreviewFile
 import ao.julogic.codestudio.model.PreviewOrigin
 import ao.julogic.codestudio.model.PreviewRouter
+import ao.julogic.codestudio.model.ModeloHtml
 import ao.julogic.codestudio.model.ProjectFile
 import ao.julogic.codestudio.model.TextCache
 import ao.julogic.codestudio.model.ProjectOps
@@ -272,6 +273,12 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (isHidden) { // as Definições estão por cima: o voltar é delas
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                        return
+                    }
                     if (telaCheia?.sair() == true) return
                     val lista = listaNoMenu()
                     if (lista != null) {
@@ -351,6 +358,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             }
         }
         runLoggedStep("abrir_pedido") { abrirPedido() }
+        runLoggedStep("definicoes") { aplicarDefinicoes() }
         logDebug("onViewCreated: completed")
     }
 
@@ -446,8 +454,133 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private fun scheduleAutoSave() {
         autoSaveRunnable?.let { binding.editCode.removeCallbacks(it) }
-        autoSaveRunnable = Runnable { saveProjectToPrefs() }
+        autoSaveRunnable = Runnable {
+            saveProjectToPrefs()
+            guardarAutomaticamente()
+        }
         binding.editCode.postDelayed(autoSaveRunnable!!, 1500)
+    }
+
+    // endregion
+
+    /** «Guardar automático»: além do rascunho, grava o projeto já guardado nos seus ficheiros. */
+    private fun guardarAutomaticamente() {
+        val nome = currentProjectName ?: return
+        if (_binding == null || loadingFileId != null || !hasUnsavedChanges) return
+        if (!definicoes().getBoolean(SettingsFragment.KEY_AUTOSAVE, true)) return
+        try {
+            saveCurrentFile()
+            persistToDisk(nome)
+            saveProjectToPrefs()
+            hasUnsavedChanges = false
+        } catch (e: Exception) {
+            logError("guardarAutomaticamente", e) // ex.: sem permissão; o rascunho mantém-se
+        }
+    }
+
+    // region — Pesquisar e substituir
+
+    private fun abrirPesquisa() {
+        if (loadingFileId != null) {
+            toastError("Aguarde que o ficheiro acabe de carregar")
+            return
+        }
+        if (files.isEmpty()) {
+            toastError("Ainda não há ficheiros")
+            return
+        }
+        saveCurrentFile()
+        // Com texto selecionado, começa por ele
+        val editor = binding.editCode
+        val selecao = if (files.getOrNull(activeFileIndex) == null) "" else {
+            editor.text?.substring(editor.selectionStart.coerceAtLeast(0), editor.selectionEnd.coerceAtLeast(0))
+                ?.takeIf { it.length <= 100 && '\n' !in it }.orEmpty()
+        }
+        hideKeyboard()
+        PesquisaDialogo(
+            requireContext(),
+            ficheiros = { files.toList() },
+            atual = { files.getOrNull(activeFileIndex) },
+            alterar = ::substituirConteudo,
+            irPara = ::irParaOcorrencia
+        ).mostrar(selecao)
+    }
+
+    /** Uma substituição: é um passo de «Desfazer» e conta como alteração por guardar. */
+    private fun substituirConteudo(file: ProjectFile, novo: String) {
+        if (_binding == null || file.content == novo) return
+        pushUndo(file.id, file.content)
+        lastEditAt = 0L
+        file.content = novo
+        if (files.getOrNull(activeFileIndex)?.id == file.id) loadActiveFileInEditor()
+        hasUnsavedChanges = true
+        updateUndoRedoState()
+        scheduleAutoSave()
+        scheduleAutoRun()
+    }
+
+    private fun irParaOcorrencia(file: ProjectFile, inicio: Int, fim: Int) {
+        if (_binding == null) return
+        if (viewMode == "preview") showView("editor")
+        openFile(file)
+        val selecionar = object : Runnable {
+            override fun run() {
+                val b = _binding ?: return
+                if (files.getOrNull(activeFileIndex)?.id != file.id) return
+                if (loadingFileId != null) { // ficheiro grande: ainda a carregar
+                    b.editCode.postDelayed(this, 100L)
+                    return
+                }
+                if (fim > (b.editCode.text?.length ?: 0)) return
+                b.editCode.requestFocus()
+                b.editCode.revealOffset(inicio)
+                b.editCode.setSelection(inicio, fim)
+                b.editCode.post { _binding?.editCode?.bringPointIntoView(inicio) }
+            }
+        }
+        binding.editCode.postDelayed(selecionar, 150L) // depois de o ficheiro abrir no topo
+    }
+
+    // endregion
+
+    // region — Definições
+
+    private fun definicoes() =
+        requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
+
+    /** Aplica o que está nas Definições: ao criar o ecrã e ao voltar delas. */
+    private fun aplicarDefinicoes() {
+        val d = definicoes()
+        val fonte = d.getInt(SettingsFragment.KEY_FONT_SIZE, SettingsFragment.DEFAULT_FONT_SIZE)
+        binding.editCode.textSize = fonte.toFloat()
+        binding.tvFontSize.text = fonte.toString()
+        autoRun = d.getBoolean(SettingsFragment.KEY_AUTORUN, true)
+        binding.switchAutoRun.isChecked = autoRun
+        val janela = requireActivity().window
+        if (d.getBoolean(SettingsFragment.KEY_KEEP_AWAKE, false)) {
+            janela.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            janela.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        editorTheme = EditorThemes.byId(d.getString(KEY_EDITOR_THEME, null))
+        applyEditorTheme()
+        applySuggestionMode()
+    }
+
+    /** Abre as Definições por cima do editor, que fica tal como está. */
+    private fun abrirDefinicoes() {
+        saveCurrentFile()
+        hideKeyboard()
+        parentFragmentManager.beginTransaction()
+            .add(R.id.fragment_container, SettingsFragment())
+            .hide(this)
+            .addToBackStack(null)
+            .commit()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && _binding != null) runLoggedStep("definicoes") { aplicarDefinicoes() }
     }
 
     // endregion
@@ -748,7 +881,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                     val emptyHtml = ProjectFile(
                         name = "index.html",
                         type = FileType.HTML,
-                        content = "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>$name</title>\n</head>\n<body>\n  \n</body>\n</html>"
+                        content = ModeloHtml.novo(name)
                     )
                     setupProject(listOf(emptyHtml))
                     refreshTabs()
@@ -2894,7 +3027,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                         ProjectFile(
                             name = "index.html",
                             type = FileType.HTML,
-                            content = "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>Novo Projeto</title>\n</head>\n<body>\n  \n</body>\n</html>"
+                            content = ModeloHtml.novo()
                         )
                     )
                 }
@@ -2939,12 +3072,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         binding.switchAutoRun.isChecked = autoRun
         binding.switchAutoRun.setOnCheckedChangeListener { _, checked ->
             autoRun = checked
+            definicoes().edit().putBoolean(SettingsFragment.KEY_AUTORUN, checked).apply()
         }
 
         binding.btnFontDecrease.setOnClickListener {
             val size = binding.editCode.textSize / resources.displayMetrics.scaledDensity
             if (size > 10) {
                 binding.editCode.textSize = size - 1
+                definicoes().edit().putInt(SettingsFragment.KEY_FONT_SIZE, (size - 1).toInt()).apply()
                 binding.tvFontSize.text = (size - 1).toInt().toString()
             }
         }
@@ -2952,10 +3087,22 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             val size = binding.editCode.textSize / resources.displayMetrics.scaledDensity
             if (size < 24) {
                 binding.editCode.textSize = size + 1
+                definicoes().edit().putInt(SettingsFragment.KEY_FONT_SIZE, (size + 1).toInt()).apply()
                 binding.tvFontSize.text = (size + 1).toInt().toString()
             }
         }
         binding.tvFontSize.text = (binding.editCode.textSize / resources.displayMetrics.scaledDensity).toInt().toString()
+
+        binding.navBtnSettings.setOnClickListener {
+            binding.drawerLayout.closeDrawers()
+            abrirDefinicoes()
+        }
+
+        binding.navBtnSearch.setOnClickListener {
+            binding.drawerLayout.closeDrawers()
+            abrirPesquisa()
+        }
+        binding.btnToolbarSearch.setOnClickListener { abrirPesquisa() }
 
         binding.navBtnDownload.setOnClickListener {
             downloadZip()
@@ -3158,6 +3305,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     override fun onDestroyView() {
         telaCheia?.sair()
         telaCheia = null
+        activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroyView()
         logDebug("onDestroyView: clearing callbacks and binding")
         cancelChunkedLoad()
