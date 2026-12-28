@@ -25,7 +25,6 @@ import ao.julogic.codestudio.model.ProjectSnapshot
 import ao.julogic.codestudio.model.ProjectStorage
 import ao.julogic.codestudio.model.Template
 import ao.julogic.codestudio.model.TemplateZip
-import ao.julogic.codestudio.model.Templates
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -42,7 +41,7 @@ object TemplateStore {
     private val executor = Executors.newSingleThreadExecutor()
     private val principal = Handler(Looper.getMainLooper())
 
-    fun todos(ctx: Context): List<Template> = Templates.getAll() + RemoteTemplatesStore.load(ctx)
+    fun todos(ctx: Context): List<Template> = RemoteTemplatesStore.load(ctx)
 
     private fun raiz(ctx: Context) = File(ctx.filesDir, "templates")
     private fun pastaDe(ctx: Context, t: Template) =

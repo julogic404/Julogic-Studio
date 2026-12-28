@@ -40,13 +40,14 @@ class TemplatesFragment : ListaBase() {
 
     private fun atualizar() {
         val ctx = requireContext()
-        mostrar(TemplateStore.todos(ctx).map { t ->
+        val linhas = TemplateStore.todos(ctx).map { t ->
             val detalhe = when {
                 t.zip != null && !TemplateStore.descarregado(ctx, t) -> "${t.description} · por descarregar"
                 else -> t.description
             }
             Linha(t.name, detalhe, { miniatura(it, t) }, { escolher(t) })
-        })
+        }
+        mostrar(linhas, if (linhas.isEmpty()) "Sem templates. Verifique as atualizações de recursos." else null)
     }
 
     /** Miniatura em cache; sem ela, o ícone da app. */
