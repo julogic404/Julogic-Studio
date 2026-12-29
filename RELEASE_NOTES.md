@@ -7,9 +7,16 @@
 - **Projectos e templates**, incluindo templates descarregados do servidor.
 - **Actualizações** da app e dos recursos.
 
-## Alterações
-- Novo endereço para actualizações e catálogo de templates.
-- Licenciamento Apache 2.0.
+### ⚠️ Aviso na instalação
+
+O Google Play Protect pode indicar que a app foi criada para uma
+versão antiga do Android. Isto deve-se ao `targetSdk 28`, mantido
+para o terminal executar os pacotes instalados (`pkg install`).
+
+Toque em **Instalar mesmo assim** (se necessário, abra primeiro
+**Mais detalhes**).
+
+Descarregue o APK apenas desta página oficial.
 
 ## Nota
 Se vai trocar de telemóvel ou reinstalar a app, exporte primeiro a sua chave.
