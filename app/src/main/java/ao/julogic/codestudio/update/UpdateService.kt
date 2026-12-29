@@ -97,7 +97,7 @@ object UpdateService {
                 // Cache imediato do JSON bruto (para bloqueio offline).
                 runCatching { File(appCtx.filesDir, APP_CACHE_FILE).writeText(raw) }
                 val info = parseAppUpdate(JSONObject(raw))
-                val hasUpdate = info.versionCode > BuildConfig.VERSION_CODE
+                val hasUpdate = maisRecente(info)
                 mainHandler.post { callback(hasUpdate, info, null) }
             } catch (e: Exception) {
                 val error = classify(appCtx, e)
@@ -126,30 +126,47 @@ object UpdateService {
      */
     fun getBlockingUpdate(context: Context): AppUpdateInfo? {
         val info = loadCachedAppUpdate(context) ?: return null
-        val outdated = info.versionCode > BuildConfig.VERSION_CODE
+        val outdated = maisRecente(info)
         return if (outdated && info.force) info else null
     }
 
+    /** Com versionCode compara códigos; sem ele, compara os nomes (2.3.1 > 1.1.1). */
+    private fun maisRecente(info: AppUpdateInfo): Boolean =
+        if (info.versionCode > 0) info.versionCode > BuildConfig.VERSION_CODE
+        else compararVersoes(info.versionName, BuildConfig.VERSION_NAME) > 0
+
+    private fun compararVersoes(a: String, b: String): Int {
+        fun partes(v: String) = v.trim().removePrefix("v").substringBefore('-')
+            .split('.').map { it.toIntOrNull() ?: 0 }
+        val x = partes(a)
+        val y = partes(b)
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 })
+            if (d != 0) return d
+        }
+        return 0
+    }
+
+    /** Aceita versionName/versionCode/downloadUrl e também version/apk_url/min_supported. */
     private fun parseAppUpdate(json: JSONObject): AppUpdateInfo {
-        // Campos obrigatórios: sem eles o JSON está errado/incompleto (=> "Erro no servidor").
-        if (json.optInt("versionCode", 0) <= 0 || json.optString("versionName").isBlank()) {
-            throw InvalidResponseException("jcs.json sem versionCode/versionName")
-        }
-        // Aceita `force` (novo) ou `mandatory` (legado).
-        val force = when {
-            json.has("force") -> json.optBoolean("force", false)
-            json.has("mandatory") -> json.optBoolean("mandatory", false)
-            else -> false
-        }
+        val versionName = json.optString("versionName").ifBlank { json.optString("version") }
+        if (versionName.isBlank()) throw InvalidResponseException("jcs.json sem version")
+        val minima = json.optString("min_supported")
+        val force = json.optBoolean("force", json.optBoolean("mandatory", false)) ||
+            (minima.isNotBlank() && compararVersoes(BuildConfig.VERSION_NAME, minima) < 0)
+        val lista = json.optJSONArray("changelog")
+        val changelog = if (lista != null) {
+            (0 until lista.length()).map { lista.optString(it, "") }
+        } else {
+            json.optString("changelog").split('\n')
+        }.filter { it.isNotBlank() }
         return AppUpdateInfo(
             versionCode = json.optInt("versionCode", 0),
-            versionName = json.optString("versionName", "?"),
+            versionName = versionName,
             releaseDate = json.optString("releaseDate").ifBlank { null },
             size = json.optString("size").ifBlank { null },
-            downloadUrl = json.optString("downloadUrl").ifBlank { null },
-            changelog = json.optJSONArray("changelog")?.let { arr ->
-                (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() }
-            } ?: emptyList(),
+            downloadUrl = json.optString("downloadUrl").ifBlank { json.optString("apk_url") }.ifBlank { null },
+            changelog = changelog,
             force = force
         )
     }
@@ -181,7 +198,7 @@ object UpdateService {
                 for (i in 0 until arr.length()) {
                     val t = arr.optJSONObject(i)
                         ?: throw InvalidResponseException("template #$i inválido")
-                    val temZip = t.optString("zip").isNotBlank() && t.optString("sha256").length == 64 &&
+                    val temZip = t.optString("zip").isNotBlank() && t.optString("sha256").substringAfter("sha256:").trim().length == 64 &&
                         t.optString("id").isNotBlank()
                     if (t.optString("name").isBlank() || (!temZip && (t.optJSONArray("files")?.length() ?: 0) == 0)) {
                         throw InvalidResponseException("template #$i incompleto")

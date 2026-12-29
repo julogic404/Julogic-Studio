@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.preview
 
+import ao.julogic.codestudio.util.tr
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -111,8 +112,8 @@ class ProjectPathHandler(
             val entryPath = session.router.entryPath()
             val entry = session.router.files.firstOrNull { it.path == entryPath }
             if (entry != null) {
-                val note = "Sem ficheiro para «/" + path.trimStart('/') + "»: a servir «/" + entry.path +
-                    "» (rotas de página única). Pode desligar isto no menu da pré-visualização."
+                val note = tr("Sem ficheiro para «/", "No file for «/") + path.trimStart('/') + "»: a servir «/" + entry.path +
+                    tr("» (rotas de página única). Pode desligar isto no menu da pré-visualização.", "» (single-page app routes). You can turn this off in the preview menu.")
                 return serveText(session, entry, listOf(note))
             }
         }
@@ -155,7 +156,7 @@ class ProjectPathHandler(
     private fun transformed(module: ModuleProject, file: PreviewFile): String {
         val result = TsEngine.transform(module, file.path, file.content)
         if (result.ok) return result.code ?: ""
-        val message = result.error ?: "erro desconhecido"
+        val message = result.error ?: tr("erro desconhecido", "unknown error")
         return "throw new SyntaxError(" + JSONObject.quote(message) + ");\n"
     }
 
@@ -289,7 +290,7 @@ open class PreviewWebViewClient(
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, "Nenhuma app para abrir este link", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("Nenhuma app para abrir este link", "No app can open this link"), Toast.LENGTH_SHORT).show()
         }
     }
 }

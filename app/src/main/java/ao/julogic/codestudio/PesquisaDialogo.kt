@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio
 
+import ao.julogic.codestudio.util.tr
 import android.content.Context
 import android.graphics.Typeface
 import android.text.Editable
@@ -63,9 +64,9 @@ class PesquisaDialogo(
 
     fun mostrar(inicial: String) {
         val dialogo = AppDialog.builder(ctx)
-            .setTitle("Pesquisar e substituir")
+            .setTitle(tr("Pesquisar e substituir", "Find and replace"))
             .setView(b.root)
-            .setNegativeButton("Fechar", null)
+            .setNegativeButton(tr("Fechar", "Close"), null)
             .create()
 
         val aberto = atual()
@@ -117,9 +118,9 @@ class PesquisaDialogo(
         }
         val emFicheiros = resultados.map { it.ficheiro.id }.distinct().size
         b.pesqEstado.text = when {
-            texto.isEmpty() -> "Escreva o que procura"
-            resultados.isEmpty() -> "Sem resultados"
-            cortado || resultados.size >= LIMITE -> "Primeiros ${resultados.size} resultados"
+            texto.isEmpty() -> tr("Escreva o que procura", "Type what you are looking for")
+            resultados.isEmpty() -> tr("Sem resultados", "No results")
+            cortado || resultados.size >= LIMITE -> tr("Primeiros ${resultados.size} resultados", "First ${resultados.size} results")
             else -> "${resultados.size} resultado(s) em $emFicheiros ficheiro(s)"
         }
         b.pesqSubstituirTudo.isEnabled = resultados.isNotEmpty()
@@ -149,17 +150,17 @@ class PesquisaDialogo(
         if (mudancas.isEmpty()) return
         val total = mudancas.sumOf { it.third }
         AppDialog.builder(ctx)
-            .setTitle("Substituir tudo")
+            .setTitle(tr("Substituir tudo", "Replace all"))
             .setMessage(
-                "Trocar $total ocorrência(s) de «$texto» por «$novo» em ${mudancas.size} ficheiro(s)? " +
-                    "«Desfazer» repõe um ficheiro de cada vez."
+                tr("Trocar $total ocorrência(s) de «$texto» por «$novo» em ${mudancas.size} ficheiro(s)? ", "Replace $total occurrence(s) of «$texto» with «$novo» in ${mudancas.size} file(s)? ") +
+                    tr("«Desfazer» repõe um ficheiro de cada vez.", "Undo restores one file at a time.")
             )
-            .setPositiveButton("Substituir") { _, _ ->
+            .setPositiveButton(tr("Substituir", "Replace")) { _, _ ->
                 mudancas.forEach { alterar(it.first, it.second) }
-                Toast.makeText(ctx, "$total substituição(ões)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, tr("$total substituição(ões)", "$total replacement(s)"), Toast.LENGTH_SHORT).show()
                 procurar()
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 

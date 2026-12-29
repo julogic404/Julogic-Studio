@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.lista
 
+import ao.julogic.codestudio.util.tr
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,7 +67,7 @@ class ProjetosFragment : ListaBase() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        binding.listaTitulo.text = "Projetos"
+        binding.listaTitulo.text = tr("Projetos", "Projects")
         binding.listaCancelarCopia.setOnClickListener { origemCopia = null; atualizar() }
         binding.listaColar.setOnClickListener { colar() }
     }
@@ -100,11 +101,11 @@ class ProjetosFragment : ListaBase() {
         if (!vivo) return
         val copia = origemCopia
         binding.listaBarraCopia.visibility = if (copia == null) View.GONE else View.VISIBLE
-        binding.listaTextoCopia.text = copia?.let { "Escolha o destino para copiar \"${it.name}\"" }
+        binding.listaTextoCopia.text = copia?.let { tr("Escolha o destino para copiar \"${it.name}\"", "Choose where to copy \"${it.name}\"") }
 
         if (!temAcesso()) {
             binding.listaCaminho.visibility = View.GONE
-            mostrar(listOf(Linha("Conceder acesso aos ficheiros", "Necessário para ver os projetos",
+            mostrar(listOf(Linha(tr("Conceder acesso aos ficheiros", "Grant file access"), tr("Necessário para ver os projetos", "Needed to see your projects"),
                 { it.setImageResource(R.drawable.ic_folder) }, { pedirAcesso() })))
             return
         }
@@ -113,14 +114,14 @@ class ProjetosFragment : ListaBase() {
         pasta = atual
 
         binding.listaCaminho.visibility = View.VISIBLE
-        binding.listaCaminho.text = atual.path.removePrefix(armazenamento.path).ifEmpty { "/" }.let { "Armazenamento$it" }
+        binding.listaCaminho.text = atual.path.removePrefix(armazenamento.path).ifEmpty { "/" }.let { tr("Armazenamento$it", "Storage$it") }
 
         val linhas = ArrayList<Linha>()
         if (atual.canonicalPath != armazenamento.canonicalPath) {
-            linhas += Linha("..", "Pasta acima", { it.setImageResource(R.drawable.ic_chevron_up) }, { atual.parentFile?.let { ir(it) } })
+            linhas += Linha("..", tr("Pasta acima", "Parent folder"), { it.setImageResource(R.drawable.ic_chevron_up) }, { atual.parentFile?.let { ir(it) } })
         }
         if (atual.canonicalPath != projetos.canonicalPath) {
-            linhas += Linha("JulogicStudio", "Os meus projetos",
+            linhas += Linha("JulogicStudio", tr("Os meus projetos", "My projects"),
                 { it.setImageResource(R.drawable.ic_folder_plus) }, { ir(projetos) })
         }
         val filhos = atual.listFiles()?.filter { !it.name.startsWith(".") }
@@ -131,15 +132,15 @@ class ProjetosFragment : ListaBase() {
             val projeto = pareceProjeto(dir, projetos)
             linhas += Linha(
                 dir.name,
-                if (projeto) "Projeto" else "Pasta",
+                if (projeto) tr("Projeto", "Project") else tr("Pasta", "Folder"),
                 { it.setImageResource(if (projeto) R.drawable.ic_code else R.drawable.ic_folder) },
                 { if (projeto && origemCopia == null) abrir(dir) else ir(dir) },
                 if (origemCopia == null) ({ ancora -> menu(ancora, dir) }) else null
             )
         }
         val aviso = when {
-            filhos == null -> "Sem acesso a esta pasta"
-            pastas.isEmpty() -> "Sem pastas aqui. ${filhos.size} ficheiro(s)."
+            filhos == null -> tr("Sem acesso a esta pasta", "No access to this folder")
+            pastas.isEmpty() -> tr("Sem pastas aqui. ${filhos.size} ficheiro(s).", "No folders here. ${filhos.size} file(s).")
             else -> null
         }
         mostrar(linhas, aviso)
@@ -180,20 +181,20 @@ class ProjetosFragment : ListaBase() {
     private fun menu(ancora: View, dir: File) {
         val protegida = ProjectFolders.protegida(dir, armazenamento, ProjectManager.getProjectsRoot())
         val menu = PopupMenu(requireContext(), ancora)
-        menu.menu.add("Abrir como projeto")
-        menu.menu.add("Explorar pasta")
-        menu.menu.add("Copiar")
+        menu.menu.add(tr("Abrir como projeto", "Open as project"))
+        menu.menu.add(tr("Explorar pasta", "Browse folder"))
+        menu.menu.add(tr("Copiar", "Copy"))
         if (!protegida) {
-            menu.menu.add("Renomear")
-            menu.menu.add("Apagar")
+            menu.menu.add(tr("Renomear", "Rename"))
+            menu.menu.add(tr("Apagar", "Delete"))
         }
         menu.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
-                "Abrir como projeto" -> abrir(dir)
-                "Explorar pasta" -> ir(dir)
-                "Copiar" -> { origemCopia = dir; atualizar() }
-                "Renomear" -> renomear(dir)
-                "Apagar" -> apagar(dir)
+                tr("Abrir como projeto", "Open as project") -> abrir(dir)
+                tr("Explorar pasta", "Browse folder") -> ir(dir)
+                tr("Copiar", "Copy") -> { origemCopia = dir; atualizar() }
+                tr("Renomear", "Rename") -> renomear(dir)
+                tr("Apagar", "Delete") -> apagar(dir)
             }
             true
         }
@@ -213,8 +214,8 @@ class ProjetosFragment : ListaBase() {
                 if (!vivo) return@post
                 resultado.onSuccess {
                     origemCopia = null
-                    avisar("Copiado como '${it.name}'")
-                }.onFailure { avisar(it.message ?: "Erro ao copiar") }
+                    avisar(tr("Copiado como '${it.name}'", "Copied as '${it.name}'"))
+                }.onFailure { avisar(it.message ?: tr("Erro ao copiar", "Copy failed")) }
                 atualizar()
             }
         }, "copiar-pasta").start()
@@ -223,39 +224,39 @@ class ProjetosFragment : ListaBase() {
     private fun renomear(dir: File) {
         val campo = EditText(requireContext()).apply { setText(dir.name) }
         AppDialog.builder(requireContext())
-            .setTitle("Renomear")
+            .setTitle(tr("Renomear", "Rename"))
             .setView(AppDialog.wrapInput(campo))
-            .setPositiveButton("Renomear") { _, _ ->
+            .setPositiveButton(tr("Renomear", "Rename")) { _, _ ->
                 val nome = campo.text.toString().trim()
                 val novo = File(dir.parentFile, nome)
                 when {
-                    !ProjectPaths.isValidSegment(nome) -> avisar("Nome inválido")
-                    novo.exists() -> avisar("Já existe uma pasta com este nome")
+                    !ProjectPaths.isValidSegment(nome) -> avisar(tr("Nome inválido", "Invalid name"))
+                    novo.exists() -> avisar(tr("Já existe uma pasta com este nome", "A folder with this name already exists"))
                     else -> {
                         anfitriao?.antesDeMudar(dir)
                         if (dir.renameTo(novo)) {
                             anfitriao?.pastaMudou(dir, novo) ?: EstadoEditor.pastaMudou(requireContext(), dir)
-                        } else avisar("Erro ao renomear")
+                        } else avisar(tr("Erro ao renomear", "Rename failed"))
                         atualizar()
                     }
                 }
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
     private fun apagar(dir: File) {
         AppDialog.builder(requireContext())
-            .setTitle("Apagar '${dir.name}'?")
-            .setMessage("A pasta e tudo o que está dentro dela serão apagados:\n${dir.path}\n\nNão é possível desfazer.")
-            .setPositiveButton("Apagar") { _, _ ->
+            .setTitle(tr("Apagar '${dir.name}'?", "Delete '${dir.name}'?"))
+            .setMessage(tr("A pasta e tudo o que está dentro dela serão apagados:\n${dir.path}\n\nNão é possível desfazer.", "The folder and everything inside it will be deleted:\n${dir.path}\n\nThis cannot be undone."))
+            .setPositiveButton(tr("Apagar", "Delete")) { _, _ ->
                 anfitriao?.antesDeMudar(dir)
                 if (dir.deleteRecursively()) {
                     anfitriao?.pastaMudou(dir, null) ?: EstadoEditor.pastaMudou(requireContext(), dir)
-                } else avisar("Erro ao apagar")
+                } else avisar(tr("Erro ao apagar", "Delete failed"))
                 atualizar()
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 

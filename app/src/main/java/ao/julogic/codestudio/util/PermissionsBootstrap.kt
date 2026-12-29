@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.util
 
+import ao.julogic.codestudio.util.tr
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,16 +49,16 @@ object PermissionsBootstrap {
         if (prefs.getBoolean(KEY_ASKED, false)) return
 
         AppDialog.builder(activity)
-            .setTitle("Permissões necessárias")
+            .setTitle(tr("Permissões necessárias", "Permissions needed"))
             .setMessage(
-                "Para funcionar plenamente o JuLogic Studio precisa de:\n\n" +
-                        "• Notificações — mostrar progresso das actualizações\n" +
-                        "• Armazenamento — guardar/abrir os seus projectos\n" +
-                        "• Instalar apps — aplicar actualizações automáticas\n\n" +
-                        "Estas permissões só serão pedidas nesta primeira abertura."
+                tr("Para funcionar plenamente o JuLogic Studio precisa de:\n\n", "To work fully, JuLogic Studio needs:\n\n") +
+                        tr("• Notificações — mostrar progresso das actualizações\n", "• Notifications — show update progress\n") +
+                        tr("• Armazenamento — guardar/abrir os seus projectos\n", "• Storage — save and open your projects\n") +
+                        tr("• Instalar apps — aplicar actualizações automáticas\n\n", "• Install apps — apply automatic updates\n\n") +
+                        tr("Estas permissões só serão pedidas nesta primeira abertura.", "These permissions are only requested on this first launch.")
             )
             .setCancelable(false)
-            .setPositiveButton("Continuar") { _, _ ->
+            .setPositiveButton(tr("Continuar", "Continue")) { _, _ ->
                 prefs.edit().putBoolean(KEY_ASKED, true).apply()
                 requestRuntimePermissions(activity)
             }
@@ -101,9 +102,9 @@ object PermissionsBootstrap {
             !Environment.isExternalStorageManager()
         ) {
             AppDialog.builder(activity)
-                .setTitle("Acesso a todos os ficheiros")
-                .setMessage("Permita o acesso completo ao armazenamento para guardar/abrir os seus projectos em Downloads.")
-                .setPositiveButton("Abrir definições") { _, _ ->
+                .setTitle(tr("Acesso a todos os ficheiros", "All files access"))
+                .setMessage(tr("Permita o acesso completo ao armazenamento para guardar/abrir os seus projectos em Downloads.", "Allow full storage access to save and open your projects in Downloads."))
+                .setPositiveButton(tr("Abrir definições", "Open settings")) { _, _ ->
                     try {
                         activity.startActivity(
                             Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
@@ -114,7 +115,7 @@ object PermissionsBootstrap {
                     }
                     askInstallPermission(activity)
                 }
-                .setNegativeButton("Agora não") { _, _ -> askInstallPermission(activity) }
+                .setNegativeButton(tr("Agora não", "Not now")) { _, _ -> askInstallPermission(activity) }
                 .show()
         } else {
             askInstallPermission(activity)
@@ -126,9 +127,9 @@ object PermissionsBootstrap {
             !activity.packageManager.canRequestPackageInstalls()
         ) {
             AppDialog.builder(activity)
-                .setTitle("Instalar actualizações")
-                .setMessage("Autorize a instalação de apps desta origem para aplicar actualizações automáticas.")
-                .setPositiveButton("Autorizar") { _, _ ->
+                .setTitle(tr("Instalar actualizações", "Install updates"))
+                .setMessage(tr("Autorize a instalação de apps desta origem para aplicar actualizações automáticas.", "Allow installing apps from this source to apply automatic updates."))
+                .setPositiveButton(tr("Autorizar", "Allow")) { _, _ ->
                     try {
                         activity.startActivity(
                             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
@@ -136,7 +137,7 @@ object PermissionsBootstrap {
                         )
                     } catch (_: Exception) { /* dispositivo sem esse ecrã */ }
                 }
-                .setNegativeButton("Agora não", null)
+                .setNegativeButton(tr("Agora não", "Not now"), null)
                 .show()
         }
     }

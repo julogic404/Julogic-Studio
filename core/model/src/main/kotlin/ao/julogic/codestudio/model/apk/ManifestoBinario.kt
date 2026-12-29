@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.model.apk
 
+import ao.julogic.codestudio.model.tr
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -32,12 +33,12 @@ class ManifestoBinario(dados: ByteArray) {
 
     init {
         val b = ByteBuffer.wrap(dados).order(ByteOrder.LITTLE_ENDIAN)
-        require(dados.size > 36 && b.getShort(0).toInt() == XML) { "não é um manifesto binário" }
+        require(dados.size > 36 && b.getShort(0).toInt() == XML) { tr("não é um manifesto binário", "not a binary manifest") }
         val base = 8
-        require(b.getShort(base).toInt() == TEXTOS) { "manifesto sem lista de textos" }
+        require(b.getShort(base).toInt() == TEXTOS) { tr("manifesto sem lista de textos", "manifest without a string list") }
         val tamanho = b.getInt(base + 4)
         val quantos = b.getInt(base + 8)
-        require(b.getInt(base + 12) == 0) { "manifesto com estilos: não suportado" }
+        require(b.getInt(base + 12) == 0) { tr("manifesto com estilos: não suportado", "manifest with styles: not supported") }
         utf8 = b.getInt(base + 16) and FLAG_UTF8 != 0
         val inicio = base + b.getInt(base + 20)
         textos = MutableList(quantos) { i ->
@@ -60,7 +61,7 @@ class ManifestoBinario(dados: ByteArray) {
         var p = base + tamanho
         while (p + 8 <= dados.size) {
             val t = b.getInt(p + 4)
-            require(t >= 8 && p + t <= dados.size) { "manifesto danificado" }
+            require(t >= 8 && p + t <= dados.size) { tr("manifesto danificado", "damaged manifest") }
             blocos.add(dados.copyOfRange(p, p + t))
             p += t
         }
@@ -98,7 +99,7 @@ class ManifestoBinario(dados: ByteArray) {
             b.putInt(p + 16, valor)
             feito = true
         }
-        require(feito) { "o modelo não tem o atributo $elemento/$nome" }
+        require(feito) { tr("o modelo não tem o atributo $elemento/$nome", "the template lacks the attribute $elemento/$nome") }
     }
 
     fun texto(elemento: String, nome: String, valor: String) {
@@ -117,7 +118,7 @@ class ManifestoBinario(dados: ByteArray) {
                 val p = atributo(d, "name")
                 val cru = if (p == null) -1 else le(d).getInt(p + 8)
                 if (cru >= 0 && remover(textos[cru])) {
-                    check(i + 1 < blocos.size && tipo(blocos[i + 1]) == FIM) { "elemento com filhos" }
+                    check(i + 1 < blocos.size && tipo(blocos[i + 1]) == FIM) { tr("elemento com filhos", "element has children") }
                     blocos.removeAt(i + 1)
                     blocos.removeAt(i)
                     continue

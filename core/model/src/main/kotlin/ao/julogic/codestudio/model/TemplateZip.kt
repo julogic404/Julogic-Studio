@@ -50,11 +50,11 @@ object TemplateZip {
     /** Lança IOException se o ZIP for inseguro, demasiado grande ou não tiver ficheiros. */
     fun extrair(zip: File, destino: File, maxTotal: Long = MAX_TOTAL_BYTES) {
         val conteudo = File(destino, "conteudo")
-        if (!conteudo.mkdirs() && !conteudo.isDirectory) throw IOException("Não foi possível criar a pasta")
+        if (!conteudo.mkdirs() && !conteudo.isDirectory) throw IOException(tr("Não foi possível criar a pasta", "Could not create the folder"))
         ZipFile(zip).use { z ->
             val entradas = z.entries().toList().filter { !it.isDirectory && !ignorar(it.name) }
-            if (entradas.isEmpty()) throw IOException("ZIP vazio")
-            if (entradas.size > MAX_ENTRADAS) throw IOException("ZIP com ficheiros a mais")
+            if (entradas.isEmpty()) throw IOException(tr("ZIP vazio", "Empty ZIP"))
+            if (entradas.size > MAX_ENTRADAS) throw IOException(tr("ZIP com ficheiros a mais", "ZIP has too many files"))
 
             // ZIP com tudo dentro de uma única pasta: essa pasta é retirada
             val primeira = entradas.first().name.substringBefore('/', "")
@@ -67,7 +67,7 @@ object TemplateZip {
             for (entrada in entradas) {
                 val caminho = ProjectPaths.normalize(entrada.name.removePrefix(comum))
                 if (caminho == null || entrada.name.startsWith("/")) {
-                    throw IOException("Caminho inválido no ZIP: ${entrada.name}")
+                    throw IOException(tr("Caminho inválido no ZIP: ${entrada.name}", "Invalid path in ZIP: ${entrada.name}"))
                 }
                 val miniatura = !caminho.contains('/') &&
                     caminho.substringBeforeLast('.').lowercase() in MINIATURAS &&
@@ -81,14 +81,14 @@ object TemplateZip {
                             val n = input.read(buffer)
                             if (n < 0) break
                             total += n // conta o que sai de facto, não o tamanho declarado
-                            if (total > maxTotal) throw IOException("ZIP demasiado grande")
+                            if (total > maxTotal) throw IOException(tr("ZIP demasiado grande", "ZIP too large"))
                             output.write(buffer, 0, n)
                         }
                     }
                 }
                 if (!miniatura) ficheiros++
             }
-            if (ficheiros == 0) throw IOException("ZIP sem ficheiros de projeto")
+            if (ficheiros == 0) throw IOException(tr("ZIP sem ficheiros de projeto", "ZIP has no project files"))
         }
     }
 

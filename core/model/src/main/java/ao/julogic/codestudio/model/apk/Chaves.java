@@ -52,6 +52,10 @@ public final class Chaves {
 
     private Chaves() {}
 
+    private static String tr(String pt, String en) {
+        return ao.julogic.codestudio.model.IdiomaModelo.ingles ? en : pt;
+    }
+
     /** [alias] e [senhaChave] podem ser null ou vazios. */
     public static Chave abrir(byte[] dados, char[] senha, String alias, char[] senhaChave) {
         if (senhaChave == null || senhaChave.length == 0) senhaChave = senha;
@@ -60,7 +64,7 @@ public final class Chaves {
         try {
             return jks ? abrirJks(dados, senha, alias, senhaChave) : abrirOutro(dados, senha, alias, senhaChave);
         } catch (IOException | GeneralSecurityException e) {
-            throw new IllegalArgumentException("Ficheiro inválido ou formato não suportado", e);
+            throw new IllegalArgumentException(tr("Ficheiro inválido ou formato não suportado", "Invalid file or unsupported format"), e);
         }
     }
 
@@ -74,12 +78,12 @@ public final class Chaves {
     }
 
     private static String escolher(List<String> nomes, String pedido) {
-        if (nomes.isEmpty()) throw new IllegalArgumentException("O ficheiro não tem nenhuma chave privada");
+        if (nomes.isEmpty()) throw new IllegalArgumentException(tr("O ficheiro não tem nenhuma chave privada", "The file has no private key"));
         if (pedido != null && !pedido.trim().isEmpty()) {
             for (String n : nomes) if (n.equalsIgnoreCase(pedido.trim())) return n;
-            throw new IllegalArgumentException("Alias não encontrado. Existem: " + String.join(", ", nomes));
+            throw new IllegalArgumentException(tr("Alias não encontrado. Existem: ", "Alias not found. Available: ") + String.join(", ", nomes));
         }
-        if (nomes.size() > 1) throw new IllegalArgumentException("Indique o alias: " + String.join(", ", nomes));
+        if (nomes.size() > 1) throw new IllegalArgumentException(tr("Indique o alias: ", "Enter the alias: ") + String.join(", ", nomes));
         return nomes.get(0);
     }
 
@@ -97,7 +101,7 @@ public final class Chaves {
             }
         }
         if (cofre == null) {
-            throw new IllegalArgumentException("Palavra-passe do ficheiro errada ou formato não suportado");
+            throw new IllegalArgumentException(tr("Palavra-passe do ficheiro errada ou formato não suportado", "Wrong file password or unsupported format"));
         }
         List<String> nomes = new ArrayList<>();
         for (String n : Collections.list(cofre.aliases())) if (cofre.isKeyEntry(n)) nomes.add(n);
@@ -106,10 +110,10 @@ public final class Chaves {
         try {
             privada = (PrivateKey) cofre.getKey(nome, senhaChave);
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException("Palavra-passe da chave errada", e);
+            throw new IllegalArgumentException(tr("Palavra-passe da chave errada", "Wrong key password"), e);
         }
         Certificate[] cadeia = cofre.getCertificateChain(nome);
-        if (privada == null || cadeia == null) throw new IllegalArgumentException("Chave sem certificado");
+        if (privada == null || cadeia == null) throw new IllegalArgumentException(tr("Chave sem certificado", "Key has no certificate"));
         X509Certificate[] x = new X509Certificate[cadeia.length];
         for (int i = 0; i < cadeia.length; i++) x[i] = (X509Certificate) cadeia[i];
         return new Chave(privada, x);
@@ -128,7 +132,7 @@ public final class Chaves {
         sha.update("Mighty Aphrodite".getBytes(StandardCharsets.UTF_8));
         sha.update(dados, 0, fim);
         if (!MessageDigest.isEqual(sha.digest(), Arrays.copyOfRange(dados, fim, dados.length))) {
-            throw new IllegalArgumentException("Palavra-passe do ficheiro errada");
+            throw new IllegalArgumentException(tr("Palavra-passe do ficheiro errada", "Wrong file password"));
         }
 
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(dados, 0, fim));
@@ -152,7 +156,7 @@ public final class Chaves {
             }
         }
         Entrada e = chaves.get(escolher(new ArrayList<>(chaves.keySet()), alias));
-        if (e.cadeia.length == 0) throw new IllegalArgumentException("Chave sem certificado");
+        if (e.cadeia.length == 0) throw new IllegalArgumentException(tr("Chave sem certificado", "Key has no certificate"));
 
         PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(decifrar(e.cifrada, senhaChave));
         String algoritmo = e.cadeia[0].getPublicKey().getAlgorithm();
@@ -161,7 +165,7 @@ public final class Chaves {
 
     private static byte[] ler(DataInputStream in) throws IOException {
         int n = in.readInt();
-        if (n < 0 || n > in.available()) throw new IOException("JKS danificado");
+        if (n < 0 || n > in.available()) throw new IOException(tr("JKS danificado", "Damaged JKS"));
         byte[] b = new byte[n];
         in.readFully(b);
         return b;
@@ -195,13 +199,13 @@ public final class Chaves {
         }
         sha.update(pw);
         if (!MessageDigest.isEqual(sha.digest(claro), Arrays.copyOfRange(bloco, n - 20, n))) {
-            throw new IllegalArgumentException("Palavra-passe da chave errada");
+            throw new IllegalArgumentException(tr("Palavra-passe da chave errada", "Wrong key password"));
         }
         return claro;
     }
 
     private static int comprimento(byte[] der, int[] pos, int etiqueta) {
-        if ((der[pos[0]++] & 0xFF) != etiqueta) throw new IllegalArgumentException("Chave danificada");
+        if ((der[pos[0]++] & 0xFF) != etiqueta) throw new IllegalArgumentException(tr("Chave danificada", "Damaged key"));
         int n = der[pos[0]++] & 0xFF;
         if (n > 127) {
             int bytes = n & 0x7F;

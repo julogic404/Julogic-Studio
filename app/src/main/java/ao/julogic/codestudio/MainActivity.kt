@@ -30,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         configurarTerminal() // antes de o sistema repor ecrãs com terminal
         super.onCreate(savedInstanceState)
+        ao.julogic.codestudio.model.IdiomaModelo.ingles = ao.julogic.codestudio.util.tr("pt", "en") == "en"
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 

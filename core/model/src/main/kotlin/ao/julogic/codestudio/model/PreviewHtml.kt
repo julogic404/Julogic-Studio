@@ -98,8 +98,8 @@ object PreviewHtml {
                 tag = "<script src=\"" + base + "\"></script>"
             }
             notes.add(
-                "«" + base + "» não é referenciado em «" + ProjectPaths.baseName(htmlPath) +
-                    "»: foi incluído automaticamente na pré-visualização. Adicione " + tag + " ao HTML."
+                "«" + base + tr("» não é referenciado em «", "» is not referenced in «") + ProjectPaths.baseName(htmlPath) +
+                    tr("»: foi incluído automaticamente na pré-visualização. Adicione ", "»: it was added to the preview automatically. Add ") + tag + " ao HTML."
             )
         }
 

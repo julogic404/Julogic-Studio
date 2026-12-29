@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.apk
 
+import ao.julogic.codestudio.util.tr
 import android.content.Context
 import ao.julogic.codestudio.model.apk.Chaves
 import java.io.DataInputStream
@@ -99,7 +100,7 @@ class ChaveAssinatura private constructor(private val chave: Chaves.Chave) {
                 it.writeUTF(senha)
                 it.write(Chaves.paraPkcs12(chave, senha.toCharArray()))
             }
-            check(parte.renameTo(destino)) { "Não foi possível guardar a chave" }
+            check(parte.renameTo(destino)) { tr("Não foi possível guardar a chave", "Could not save the key") }
         }
 
         private fun criar(): Chaves.Chave {

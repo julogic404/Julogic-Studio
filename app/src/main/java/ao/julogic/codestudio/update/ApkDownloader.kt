@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.update
 
+import ao.julogic.codestudio.util.tr
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -124,7 +125,7 @@ object ApkDownloader {
                 val loc = c.getHeaderField("Location")
                 c.disconnect()
                 if (loc.isNullOrBlank() || ++redirects > MAX_REDIRECTS) {
-                    throw RuntimeException("Redirect inválido (HTTP $code)")
+                    throw RuntimeException(tr("Redirect inválido (HTTP $code)", "Invalid redirect (HTTP $code)"))
                 }
                 // Resolve URL relativa se preciso.
                 currentUrl = URL(u, loc).toString()
@@ -145,7 +146,7 @@ object ApkDownloader {
                 var downloaded = 0L
                 var lastReport = 0L
                 while (true) {
-                    if (cancelled) throw RuntimeException("Cancelado")
+                    if (cancelled) throw RuntimeException(tr("Cancelado", "Cancelled"))
                     val n = input.read(buf)
                     if (n <= 0) break
                     fos.write(buf, 0, n)
@@ -163,7 +164,7 @@ object ApkDownloader {
         }
         conn.disconnect()
 
-        if (out.length() == 0L) throw RuntimeException("Ficheiro vazio")
+        if (out.length() == 0L) throw RuntimeException(tr("Ficheiro vazio", "Empty file"))
     }
 
     /** Abre o Package Installer. */
@@ -191,7 +192,7 @@ object ApkDownloader {
         try {
             context.startActivity(intent)
         } catch (e: Exception) {
-            mainHandler.post { callback.onFailed("Não foi possível abrir o instalador: ${e.message}") }
+            mainHandler.post { callback.onFailed(tr("Não foi possível abrir o instalador: ${e.message}", "Could not open the installer: ${e.message}")) }
         }
     }
 

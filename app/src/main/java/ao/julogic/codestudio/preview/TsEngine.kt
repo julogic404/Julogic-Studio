@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.preview
 
+import ao.julogic.codestudio.util.tr
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
@@ -65,21 +66,21 @@ object TsEngine {
 
     fun transform(module: ModuleProject, path: String, source: String): Result {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            return Result(false, null, "transformação chamada na thread principal")
+            return Result(false, null, tr("transformação chamada na thread principal", "transform called on the main thread"))
         }
         val cacheKey = module.key + '\u0000' + path + '\u0000' + source.length + ':' + source.hashCode()
         synchronized(cache) { cache[cacheKey] }?.let { return Result(true, it, null) }
 
         synchronized(lock) { // um pedido de cada vez: a ordem importa (o projeto é enviado uma vez por chave)
-            val ctx = appContext ?: return Result(false, null, "motor TypeScript sem contexto")
-            if (!ensureStarted(ctx)) return Result(false, null, "não foi possível iniciar o compilador TypeScript")
+            val ctx = appContext ?: return Result(false, null, tr("motor TypeScript sem contexto", "TypeScript engine has no context"))
+            if (!ensureStarted(ctx)) return Result(false, null, tr("não foi possível iniciar o compilador TypeScript", "could not start the TypeScript compiler"))
 
             val request = JSONObject().put("key", module.key).put("path", path).put("code", source)
             val sendProject = loadedKey != module.key
             if (sendProject) request.put("project", module.toJson())
 
             val raw = evaluate("window.__jlTransform(" + JSONObject.quote(request.toString()) + ")")
-                ?: return Result(false, null, "o compilador TypeScript não respondeu")
+                ?: return Result(false, null, tr("o compilador TypeScript não respondeu", "the TypeScript compiler did not respond"))
             return try {
                 val response = JSONObject(raw)
                 if (sendProject) loadedKey = module.key
@@ -89,10 +90,10 @@ object TsEngine {
                     synchronized(cache) { cache[cacheKey] = code }
                     Result(true, code, null)
                 } else {
-                    Result(false, null, response.optString("error", "erro desconhecido"))
+                    Result(false, null, response.optString("error", tr("erro desconhecido", "unknown error")))
                 }
             } catch (e: Exception) {
-                Result(false, null, "resposta inválida do compilador: " + (e.message ?: ""))
+                Result(false, null, tr("resposta inválida do compilador: ", "invalid compiler response: ") + (e.message ?: ""))
             }
         }
     }

@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.adapter
 
+import ao.julogic.codestudio.util.tr
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -79,7 +80,7 @@ class ConsoleAdapter(
         holder.itemView.setOnLongClickListener {
             val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clip.setPrimaryClip(ClipData.newPlainText("console", entry.message))
-            Toast.makeText(ctx, "Mensagem copiada", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("Mensagem copiada", "Message copied"), Toast.LENGTH_SHORT).show()
             true
         }
     }

@@ -60,10 +60,10 @@ object ProjectOps {
     private fun validateNewPath(
         files: List<ProjectFile>, folders: Set<String>, assets: Set<String>, path: String
     ): String? {
-        if (exists(files, folders, assets, path)) return "Já existe «$path»."
+        if (exists(files, folders, assets, path)) return tr("Já existe «$path».", "«$path» already exists.")
         for (ancestor in ProjectPaths.ancestors(path)) {
             if (isFile(files, ancestor) || isAsset(assets, ancestor)) {
-                return "«$ancestor» é um ficheiro e não pode conter outros itens."
+                return tr("«$ancestor» é um ficheiro e não pode conter outros itens.", "«$ancestor» is a file and cannot contain other items.")
             }
         }
         return null
@@ -120,18 +120,18 @@ object ProjectOps {
         }
 
         if (assets.contains(oldPath)) {
-            return OpResult.fail("Ficheiros não editáveis (imagens, etc.) não podem ser renomeados aqui.")
+            return OpResult.fail(tr("Ficheiros não editáveis (imagens, etc.) não podem ser renomeados aqui.", "Non-editable files (images, etc.) cannot be renamed here."))
         }
 
-        if (!isFolder(files, folders, assets, oldPath)) return OpResult.fail("Item não encontrado.")
+        if (!isFolder(files, folders, assets, oldPath)) return OpResult.fail(tr("Item não encontrado.", "Item not found."))
 
         val prefix = "$oldPath/"
         if (newPath.startsWith(prefix)) {
-            return OpResult.fail("Não é possível mover uma pasta para dentro de si própria.")
+            return OpResult.fail(tr("Não é possível mover uma pasta para dentro de si própria.", "A folder cannot be moved into itself."))
         }
         if (assets.any { it.startsWith(prefix) }) {
             return OpResult.fail(
-                "A pasta contém ficheiros não editáveis (imagens, etc.) e não pode ser movida aqui."
+                tr("A pasta contém ficheiros não editáveis (imagens, etc.) e não pode ser movida aqui.", "The folder contains non-editable files (images, etc.) and cannot be moved here.")
             )
         }
         if (!caseOnly) validateNewPath(files, folders, assets, newPath)?.let { return OpResult.fail(it) }
@@ -139,7 +139,7 @@ object ProjectOps {
         val extraDepth = files.filter { it.name.startsWith(prefix) }
             .maxOfOrNull { ProjectPaths.depth(it.name) - ProjectPaths.depth(oldPath) } ?: 0
         if (ProjectPaths.depth(newPath) + extraDepth > ProjectPaths.MAX_DEPTH) {
-            return OpResult.fail("Profundidade máxima de pastas excedida.")
+            return OpResult.fail(tr("Profundidade máxima de pastas excedida.", "Maximum folder depth exceeded."))
         }
 
         for (i in files.indices) {

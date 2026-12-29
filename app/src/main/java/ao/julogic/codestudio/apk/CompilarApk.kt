@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.apk
 
+import ao.julogic.codestudio.util.tr
 import android.widget.LinearLayout
 import android.widget.EditText
 import android.text.InputType
@@ -57,7 +58,7 @@ object CompilarApk {
 
     private const val PREFS = "compilar_apk"
     private val APIS = listOf(21, 23, 24, 26, 28, 29, 30, 33, 34, 35)
-    private val ORIENTACOES = listOf("auto" to "Automática", "vertical" to "Vertical", "horizontal" to "Horizontal")
+    private val ORIENTACOES = listOf("auto" to tr("Automática", "Automatic"), "vertical" to tr("Vertical", "Vertical"), "horizontal" to tr("Horizontal", "Horizontal"))
 
     fun mostrar(
         ctx: Context,
@@ -92,16 +93,16 @@ object CompilarApk {
         permissoes.forEach { (nome, caixa) -> caixa.isChecked = nome in guardadas }
 
         val icone = File(dir, "icon.png")
-        b.apkIcone.text = if (icone.isFile) "Ícone: icon.png do projeto"
-        else "Ícone: o padrão (ponha um icon.png na raiz do projeto para usar o seu)"
+        b.apkIcone.text = if (icone.isFile) tr("Ícone: icon.png do projeto", "Icon: the project's icon.png")
+        else tr("Ícone: o padrão (ponha um icon.png na raiz do projeto para usar o seu)", "Icon: default (put an icon.png in the project root to use your own)")
         b.apkExportar.setOnClickListener { aoExportarChave() }
         b.apkImportar.setOnClickListener { aoImportarChave() }
 
         val dialogo = AppDialog.builder(ctx)
-            .setTitle("Compilar APK")
+            .setTitle(tr("Compilar APK", "Build APK"))
             .setView(b.root)
-            .setPositiveButton("Compilar", null)
-            .setNegativeButton("Cancelar", null)
+            .setPositiveButton(tr("Compilar", "Build"), null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create()
         dialogo.show()
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -133,7 +134,7 @@ object CompilarApk {
         spinner.setSelection(escolhida.coerceAtLeast(0))
     }
 
-    private class Parado : CancellationException("Compilação parada")
+    private class Parado : CancellationException(tr("Compilação parada", "Build stopped"))
 
     /** Janela com o progresso, o registo de cada passo e a opção de parar. */
     private fun compilar(ctx: Context, dir: File, o: OpcoesApk, icone: File) {
@@ -142,9 +143,9 @@ object CompilarApk {
             .setTitle("A compilar ${o.nome}")
             .setView(b.root)
             .setCancelable(false)
-            .setPositiveButton("Instalar", null)
-            .setNegativeButton("Parar", null)
-            .setNeutralButton("Copiar registo", null)
+            .setPositiveButton(tr("Instalar", "Install"), null)
+            .setNegativeButton(tr("Parar", "Stop"), null)
+            .setNeutralButton(tr("Copiar registo", "Copy log"), null)
             .create()
         dialogo.show()
         val instalarBotao = dialogo.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -175,7 +176,7 @@ object CompilarApk {
         dialogo.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             val area = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             area.setPrimaryClip(ClipData.newPlainText("registo", registo.toString()))
-            avisar(app, "Registo copiado")
+            avisar(app, tr("Registo copiado", "Log copied"))
         }
         parar.setOnClickListener {
             parado.set(true)
@@ -190,20 +191,20 @@ object CompilarApk {
             principal.post {
                 b.root.keepScreenOn = false
                 parar.isEnabled = true
-                parar.text = "Fechar"
+                parar.text = tr("Fechar", "Close")
                 parar.setOnClickListener { try { dialogo.dismiss() } catch (_: Exception) { /* ecrã fechado */ } }
                 resultado.onSuccess { apk ->
                     guardarOpcoes(app, dir, o)
-                    passo("APK pronta: ${apk.path}", 100)
-                    dialogo.setTitle("APK pronta")
+                    passo(tr("APK pronta: ${apk.path}", "APK ready: ${apk.path}"), 100)
+                    dialogo.setTitle(tr("APK pronta", "APK ready"))
                     instalarBotao.visibility = View.VISIBLE
                     instalarBotao.setOnClickListener { instalar(ctx, apk) }
                 }.onFailure { erro ->
                     if (erro is Parado) {
-                        dialogo.setTitle("Compilação parada")
-                        passo("Parada. Nenhuma APK foi gravada.", -1)
+                        dialogo.setTitle(tr("Compilação parada", "Build stopped"))
+                        passo(tr("Parada. Nenhuma APK foi gravada.", "Stopped. No APK was written."), -1)
                     } else {
-                        dialogo.setTitle("A compilação falhou")
+                        dialogo.setTitle(tr("A compilação falhou", "The build failed"))
                         passo("ERRO: ${erro.stackTraceToString().take(4000)}", -1)
                     }
                 }
@@ -225,22 +226,22 @@ object CompilarApk {
         var parcial: File? = null
         try {
             passo("${o.pacote} ${o.versao} (${o.codigo}), API ${o.minSdk} a ${o.alvoSdk}", 0)
-            passo("Permissões: ${o.permissoes.joinToString().ifEmpty { "nenhuma" }}", 1)
-            passo("A extrair o modelo Android", 2)
+            passo(tr("Permissões: ${o.permissoes.joinToString().ifEmpty { "nenhuma" }}", "Permissions: ${o.permissoes.joinToString().ifEmpty { "none" }}"), 1)
+            passo(tr("A extrair o modelo Android", "Extracting the Android template"), 2)
             ctx.assets.open("modelo/modelo.apk").use { entrada -> modelo.outputStream().use { entrada.copyTo(it) } }
             verificar()
 
-            passo("A procurar os ficheiros do projeto", 5)
+            passo(tr("A procurar os ficheiros do projeto", "Looking for the project files"), 5)
             val ficheiros = dir.walkTopDown()
                 .onEnter { verificar(); it == dir || (!it.name.startsWith(".") && it.name != "node_modules") }
                 .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".apk", ignoreCase = true) }
                 .map { f -> FicheiroApk(f.relativeTo(dir).invariantSeparatorsPath) { f.readBytes() } }
                 .toList()
-            passo("${ficheiros.size} ficheiros encontrados", 8)
+            passo(tr("${ficheiros.size} ficheiros encontrados", "${ficheiros.size} files found"), 8)
 
             val imagem = if (icone.isFile) prepararIcone(icone) else null
-            passo(if (imagem != null) "Ícone: icon.png" else "Ícone: padrão", 9)
-            passo("A escrever o manifesto e a empacotar", 10)
+            passo(if (imagem != null) tr("Ícone: icon.png", "Icon: icon.png") else tr("Ícone: padrão", "Icon: default"), 9)
+            passo(tr("A escrever o manifesto e a empacotar", "Writing the manifest and packaging"), 10)
             GeradorApk.gerar(modelo, porAssinar, o, ficheiros, imagem) { i, caminho, bytes ->
                 verificar()
                 passo("+ $caminho (${tamanho(bytes.toLong())})", 10 + i * 70 / ficheiros.size)
@@ -250,19 +251,19 @@ object CompilarApk {
             val destino = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "JulogicStudio"
             )
-            check(destino.isDirectory || destino.mkdirs()) { "Não foi possível criar ${destino.path}" }
+            check(destino.isDirectory || destino.mkdirs()) { tr("Não foi possível criar ${destino.path}", "Could not create ${destino.path}") }
             val apk = File(destino, "${ProjectManager.slugify(o.nome)}-${o.versao.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk")
-            passo("A preparar a chave de assinatura", 82)
+            passo(tr("A preparar a chave de assinatura", "Preparing the signing key"), 82)
             val chave = ChaveAssinatura.obter(ctx)
             verificar()
-            passo("A assinar (${tamanho(porAssinar.length())}); pode demorar", 85)
+            passo(tr("A assinar (${tamanho(porAssinar.length())}); pode demorar", "Signing (${tamanho(porAssinar.length())}); this may take a while"), 85)
             // Assina à parte: parar nunca deixa uma APK a meio nem apaga a anterior
             val temporario = File(destino, "${apk.name}.parte").also { parcial = it }
             chave.assinar(porAssinar, temporario, o.minSdk)
             verificar()
             apk.delete()
-            check(temporario.renameTo(apk)) { "Não foi possível gravar ${apk.path}" }
-            passo("Assinatura concluída (${tamanho(apk.length())})", 98)
+            check(temporario.renameTo(apk)) { tr("Não foi possível gravar ${apk.path}", "Could not write ${apk.path}") }
+            passo(tr("Assinatura concluída (${tamanho(apk.length())})", "Signing finished (${tamanho(apk.length())})"), 98)
             return apk
         } finally {
             modelo.delete()
@@ -285,7 +286,7 @@ object CompilarApk {
             while (maxOf(limites.outWidth, limites.outHeight) / (amostra * 2) >= 192) amostra *= 2
             inSampleSize = amostra
         }
-        val imagem = requireNotNull(BitmapFactory.decodeFile(origem.path, opcoes)) { "icon.png inválido" }
+        val imagem = requireNotNull(BitmapFactory.decodeFile(origem.path, opcoes)) { tr("icon.png inválido", "Invalid icon.png") }
         val saida = ByteArrayOutputStream()
         Bitmap.createScaledBitmap(imagem, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, saida)
         return saida.toByteArray()
@@ -309,22 +310,22 @@ object CompilarApk {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
         } catch (e: Exception) {
-            avisar(ctx, "Abra a APK pelo gestor de ficheiros: ${apk.path}")
+            avisar(ctx, tr("Abra a APK pelo gestor de ficheiros: ${apk.path}", "Open the APK with a file manager: ${apk.path}"))
         }
     }
 
     fun exportarChave(ctx: Context, destino: Uri) {
-        val senha = campo(ctx, "Palavra-passe (mínimo 6 caracteres)", true)
-        val repetir = campo(ctx, "Repetir a palavra-passe", true)
+        val senha = campo(ctx, tr("Palavra-passe (mínimo 6 caracteres)", "Password (at least 6 characters)"), true)
+        val repetir = campo(ctx, tr("Repetir a palavra-passe", "Repeat the password"), true)
         var gravada = false
-        val dialogo = pedir(ctx, "Proteger a chave exportada", listOf(senha, repetir), "Exportar") {
+        val dialogo = pedir(ctx, tr("Proteger a chave exportada", "Protect the exported key"), listOf(senha, repetir), tr("Exportar", "Export")) {
             val texto = senha.text.toString()
-            require(texto.length >= 6) { "Use pelo menos 6 caracteres" }
-            require(texto == repetir.text.toString()) { "As palavras-passe não coincidem" }
+            require(texto.length >= 6) { tr("Use pelo menos 6 caracteres", "Use at least 6 characters") }
+            require(texto == repetir.text.toString()) { tr("As palavras-passe não coincidem", "The passwords do not match") }
             val dados = ChaveAssinatura.exportar(ctx, texto.toCharArray())
             requireNotNull(ctx.contentResolver.openOutputStream(destino)).use { it.write(dados) }
             gravada = true
-            avisar(ctx, "Chave exportada. Guarde o ficheiro e a palavra-passe: não há como recuperá-la.")
+            avisar(ctx, tr("Chave exportada. Guarde o ficheiro e a palavra-passe: não há como recuperá-la.", "Key exported. Keep the file and the password: they cannot be recovered."))
         }
         // Cancelado: apaga o ficheiro vazio que o seletor já criou
         dialogo.setOnDismissListener {
@@ -336,18 +337,18 @@ object CompilarApk {
         val dados = try {
             requireNotNull(ctx.contentResolver.openInputStream(origem)).use { it.readBytes() }
         } catch (e: Exception) {
-            avisar(ctx, "Não foi possível ler o ficheiro")
+            avisar(ctx, tr("Não foi possível ler o ficheiro", "Could not read the file"))
             return
         }
-        val senha = campo(ctx, "Palavra-passe do ficheiro", true)
-        val alias = campo(ctx, "Alias (opcional se só houver uma chave)", false)
-        val senhaChave = campo(ctx, "Palavra-passe da chave (se for diferente)", true)
-        pedir(ctx, "Importar (substitui a chave atual)", listOf(senha, alias, senhaChave), "Importar") {
+        val senha = campo(ctx, tr("Palavra-passe do ficheiro", "File password"), true)
+        val alias = campo(ctx, tr("Alias (opcional se só houver uma chave)", "Alias (optional if there is only one key)"), false)
+        val senhaChave = campo(ctx, tr("Palavra-passe da chave (se for diferente)", "Key password (if different)"), true)
+        pedir(ctx, tr("Importar (substitui a chave atual)", "Import (replaces the current key)"), listOf(senha, alias, senhaChave), tr("Importar", "Import")) {
             ChaveAssinatura.importar(
                 ctx, dados, senha.text.toString().toCharArray(),
                 alias.text.toString(), senhaChave.text.toString().toCharArray()
             )
-            avisar(ctx, "Chave importada")
+            avisar(ctx, tr("Chave importada", "Key imported"))
         }
     }
 
@@ -373,7 +374,7 @@ object CompilarApk {
             .setTitle(titulo)
             .setView(caixa)
             .setPositiveButton(botao, null)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create()
         dialogo.show()
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -381,7 +382,7 @@ object CompilarApk {
                 acao()
                 dialogo.dismiss()
             } catch (e: Exception) {
-                avisar(ctx, e.message ?: "Não foi possível concluir")
+                avisar(ctx, e.message ?: tr("Não foi possível concluir", "Could not finish"))
             }
         }
         return dialogo

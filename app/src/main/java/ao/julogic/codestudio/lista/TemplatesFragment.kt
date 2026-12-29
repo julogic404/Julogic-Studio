@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.lista
 
+import ao.julogic.codestudio.util.tr
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
@@ -42,12 +43,12 @@ class TemplatesFragment : ListaBase() {
         val ctx = requireContext()
         val linhas = TemplateStore.todos(ctx).map { t ->
             val detalhe = when {
-                t.zip != null && !TemplateStore.descarregado(ctx, t) -> "${t.description} · por descarregar"
+                t.zip != null && !TemplateStore.descarregado(ctx, t) -> tr("${t.description} · por descarregar", "${t.description} · not downloaded")
                 else -> t.description
             }
             Linha(t.name, detalhe, { miniatura(it, t) }, { escolher(t) })
         }
-        mostrar(linhas, if (linhas.isEmpty()) "Sem templates. Verifique as atualizações de recursos." else null)
+        mostrar(linhas, if (linhas.isEmpty()) tr("Sem templates. Verifique as atualizações de recursos.", "No templates. Check for resource updates.") else null)
     }
 
     /** Miniatura em cache; sem ela, o ícone da app. */
@@ -77,7 +78,7 @@ class TemplatesFragment : ListaBase() {
             if (!vivo) return@abrir
             atualizar() // a miniatura acabada de chegar
             if (aberto == null) {
-                Toast.makeText(requireContext(), "Não foi possível obter o template. Verifique a ligação.", Toast.LENGTH_LONG).show()
+                Toast.makeText(requireContext(), tr("Não foi possível obter o template. Verifique a ligação.", "Could not get the template. Check your connection."), Toast.LENGTH_LONG).show()
                 return@abrir
             }
             val dono = anfitriao

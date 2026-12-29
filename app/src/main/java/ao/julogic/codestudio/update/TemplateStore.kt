@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.update
 
+import ao.julogic.codestudio.util.tr
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -92,17 +93,17 @@ object TemplateStore {
             }
         }
         val conteudo = versoes(ctx, t).map { File(it, "conteudo") }.first { it.isDirectory }
-        val snapshot = ProjectStorage.scan(conteudo) ?: throw IOException("Template vazio")
-        if (snapshot.files.isEmpty()) throw IOException("Template sem ficheiros de texto")
+        val snapshot = ProjectStorage.scan(conteudo) ?: throw IOException(tr("Template vazio", "Empty template"))
+        if (snapshot.files.isEmpty()) throw IOException(tr("Template sem ficheiros de texto", "Template has no text files"))
         return TemplateAberto(t, snapshot, conteudo)
     }
 
     private fun descarregar(ctx: Context, t: Template) {
-        val sha = t.sha256 ?: throw IOException("Template sem sha256")
-        if (!sha.matches(Regex("[0-9a-f]{64}"))) throw IOException("sha256 inválido")
+        val sha = t.sha256 ?: throw IOException(tr("Template sem sha256", "Template has no sha256"))
+        if (!sha.matches(Regex("[0-9a-f]{64}"))) throw IOException(tr("sha256 inválido", "Invalid sha256"))
         val base = BuildConfig.UPDATE_BASE_URL.trimEnd('/') + "/"
         val url = URL(URL(base), t.zip)
-        if (url.protocol != "https") throw IOException("Só HTTPS")
+        if (url.protocol != "https") throw IOException(tr("Só HTTPS", "HTTPS only"))
 
         val pasta = pastaDe(ctx, t).apply { mkdirs() }
         val zip = File.createTempFile("template", ".zip", ctx.cacheDir)
@@ -121,7 +122,7 @@ object TemplateStore {
                             val n = entrada.read(buffer)
                             if (n < 0) break
                             total += n
-                            if (total > MAX_ZIP_BYTES) throw IOException("ZIP demasiado grande")
+                            if (total > MAX_ZIP_BYTES) throw IOException(tr("ZIP demasiado grande", "ZIP too large"))
                             saida.write(buffer, 0, n)
                         }
                     }
@@ -129,12 +130,12 @@ object TemplateStore {
             } finally {
                 con.disconnect()
             }
-            if (TemplateZip.sha256(zip) != sha) throw IOException("Ficheiro corrompido (sha256)")
+            if (TemplateZip.sha256(zip) != sha) throw IOException(tr("Ficheiro corrompido (sha256)", "Corrupted file (sha256)"))
             temporaria.deleteRecursively()
             TemplateZip.extrair(zip, temporaria)
             val destino = File(pasta, sha)
             destino.deleteRecursively()
-            if (!temporaria.renameTo(destino)) throw IOException("Não foi possível guardar")
+            if (!temporaria.renameTo(destino)) throw IOException(tr("Não foi possível guardar", "Could not save"))
             pasta.listFiles()?.filter { it.name != sha }?.forEach { it.deleteRecursively() }
         } finally {
             zip.delete()

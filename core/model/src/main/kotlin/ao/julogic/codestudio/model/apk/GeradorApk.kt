@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio.model.apk
 
+import ao.julogic.codestudio.model.tr
 import org.json.JSONObject
 import java.io.File
 import java.io.FilterOutputStream
@@ -56,12 +57,12 @@ object GeradorApk {
 
     /** Null se estiver tudo bem; senão, a razão. */
     fun validar(o: OpcoesApk): String? = when {
-        o.nome.isBlank() -> "Indique o nome da app"
+        o.nome.isBlank() -> tr("Indique o nome da app", "Enter the app name")
         !PACOTE.matches(o.pacote) || o.pacote.split('.').any { it in RESERVADAS } ->
-            "Pacote inválido (ex.: ao.julogic.minhaapp)"
-        o.versao.isBlank() -> "Indique a versão"
-        o.codigo < 1 -> "O código da versão começa em 1"
-        o.minSdk < 21 || o.alvoSdk < o.minSdk -> "API mínima e alvo incompatíveis"
+            tr("Pacote inválido (ex.: ao.julogic.minhaapp)", "Invalid package (e.g. ao.julogic.myapp)")
+        o.versao.isBlank() -> tr("Indique a versão", "Enter the version")
+        o.codigo < 1 -> tr("O código da versão começa em 1", "Version code starts at 1")
+        o.minSdk < 21 || o.alvoSdk < o.minSdk -> tr("API mínima e alvo incompatíveis", "Incompatible minimum and target API")
         else -> null
     }
 
@@ -82,7 +83,7 @@ object GeradorApk {
         aoJuntar: (indice: Int, caminho: String, bytes: Int) -> Unit = { _, _, _ -> }
     ) {
         validar(o)?.let { throw IllegalArgumentException(it) }
-        require(ficheiros.any { it.caminho == o.inicio }) { "Falta a página inicial ${o.inicio}" }
+        require(ficheiros.any { it.caminho == o.inicio }) { tr("Falta a página inicial ${o.inicio}", "Missing home page ${o.inicio}") }
         val contador = Contador(saida.outputStream().buffered())
         ZipFile(modelo).use { zip ->
             ZipOutputStream(contador).use { novo ->

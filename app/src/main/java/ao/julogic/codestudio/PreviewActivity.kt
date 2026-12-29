@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio
 
+import ao.julogic.codestudio.util.tr
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -73,6 +74,7 @@ class PreviewActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ao.julogic.codestudio.model.IdiomaModelo.ingles = ao.julogic.codestudio.util.tr("pt", "en") == "en"
         binding = ActivityPreviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
         enterFullscreen()
@@ -80,7 +82,7 @@ class PreviewActivity : AppCompatActivity() {
         val url = intent.getStringExtra(EXTRA_URL)
         if (url == null || PreviewHost.session == null) {
             // Acontece se o processo foi recriado: a sessão vive só em memória.
-            Toast.makeText(this, "Pré-visualização indisponível. Execute outra vez a partir do editor.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Pré-visualização indisponível. Execute outra vez a partir do editor.", "Preview unavailable. Run it again from the editor."), Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -148,7 +150,7 @@ class PreviewActivity : AppCompatActivity() {
             finish()
         } else {
             lastBackPress = now
-            Toast.makeText(this, "Pressione novamente para sair", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Pressione novamente para sair", "Press again to exit"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -186,22 +188,22 @@ class PreviewActivity : AppCompatActivity() {
                     setOnMenuItemClickListener { acao(); true }
                 }
             item("← Voltar", web.canGoBack()) { web.goBack() }
-            item("Avançar →", web.canGoForward()) { web.goForward() }
-            item("Página inicial") { web.loadUrl(inicio) }
-            item("Vista de computador") {
+            item(tr("Avançar →", "Forward →"), web.canGoForward()) { web.goForward() }
+            item(tr("Página inicial", "Home page")) { web.loadUrl(inicio) }
+            item(tr("Vista de computador", "Desktop view")) {
                 prefs.edit().putBoolean(PREF_COMPUTADOR, !computador).apply()
                 aplicarVista(web.settings)
                 web.reload()
             }.apply { isCheckable = true; isChecked = computador }
-            item("Gestos de navegação") {
+            item(tr("Gestos de navegação", "Navigation gestures")) {
                 gestos = !gestos
                 prefs.edit().putBoolean(PREF_GESTOS, gestos).apply()
             }.apply { isCheckable = true; isChecked = gestos }
-            item("Ocultar barra") {
+            item(tr("Ocultar barra", "Hide bar")) {
                 binding.barra.visibility = View.GONE
-                Toast.makeText(this@PreviewActivity, "Prima Voltar para mostrar a barra", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@PreviewActivity, tr("Prima Voltar para mostrar a barra", "Press Back to show the bar"), Toast.LENGTH_SHORT).show()
             }
-            item("Copiar endereço") { copiarEndereco() }
+            item(tr("Copiar endereço", "Copy address")) { copiarEndereco() }
             show()
         }
     }
@@ -229,7 +231,7 @@ class PreviewActivity : AppCompatActivity() {
     private fun copiarEndereco() {
         val area = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         area.setPrimaryClip(ClipData.newPlainText("url", binding.endereco.text))
-        Toast.makeText(this, "Endereço copiado", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, tr("Endereço copiado", "Address copied"), Toast.LENGTH_SHORT).show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

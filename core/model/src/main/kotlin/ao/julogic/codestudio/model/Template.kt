@@ -57,7 +57,7 @@ data class Template(
                 files = files,
                 remote = remote,
                 zip = obj.optString("zip").ifBlank { null },
-                sha256 = obj.optString("sha256").ifBlank { null }?.lowercase()
+                sha256 = obj.optString("sha256").ifBlank { null }?.lowercase()?.removePrefix("sha256:")?.trim()
             )
         }
     }

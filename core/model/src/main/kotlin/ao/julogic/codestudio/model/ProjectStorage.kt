@@ -119,7 +119,7 @@ object ProjectStorage {
         previouslyKnown: Set<String>
     ): SaveResult {
         if (!root.exists() && !root.mkdirs()) {
-            throw IOException("Não foi possível criar a pasta do projeto")
+            throw IOException(tr("Não foi possível criar a pasta do projeto", "Could not create the project folder"))
         }
         val rootCanonical = root.canonicalFile
 
@@ -128,14 +128,14 @@ object ProjectStorage {
         for (f in files) {
             val normalized = ProjectPaths.normalize(f.name)
             if (normalized == null || normalized != f.name) {
-                throw IOException("Caminho inválido: ${f.name}")
+                throw IOException(tr("Caminho inválido: ${f.name}", "Invalid path: ${f.name}"))
             }
             if (!seen.add(normalized.lowercase())) {
-                throw IOException("Ficheiro duplicado: ${f.name}")
+                throw IOException(tr("Ficheiro duplicado: ${f.name}", "Duplicate file: ${f.name}"))
             }
         }
         for (d in folders) {
-            if (ProjectPaths.normalize(d) != d) throw IOException("Pasta inválida: $d")
+            if (ProjectPaths.normalize(d) != d) throw IOException(tr("Pasta inválida: $d", "Invalid folder: $d"))
         }
 
         // 2) Ler o que for preciso ANTES de escrever (um rename pode sobrepor a origem de outro)
@@ -151,7 +151,7 @@ object ProjectStorage {
             }
             f.content
             if (f.loadFailed) {
-                if (!source.isFile) throw IOException("Ficheiro em falta no disco: ${f.name}")
+                if (!source.isFile) throw IOException(tr("Ficheiro em falta no disco: ${f.name}", "File missing on disk: ${f.name}"))
                 rawCopies[i] = source.readBytes()
             }
         }
@@ -278,12 +278,12 @@ object ProjectStorage {
     /** Resolve [relative] dentro de [rootCanonical]; lança se escapar da pasta do projeto. */
     private fun resolveSafe(rootCanonical: File, relative: String): File {
         val normalized = ProjectPaths.normalize(relative)
-            ?: throw IOException("Caminho inválido: $relative")
+            ?: throw IOException(tr("Caminho inválido: $relative", "Invalid path: $relative"))
         val target = File(rootCanonical, normalized)
         val canonical = target.canonicalFile.path
         val rootPath = rootCanonical.path
         if (canonical != rootPath && !canonical.startsWith(rootPath + File.separator)) {
-            throw IOException("Caminho fora do projeto: $relative")
+            throw IOException(tr("Caminho fora do projeto: $relative", "Path outside the project: $relative"))
         }
         return target
     }
@@ -302,7 +302,7 @@ object ProjectStorage {
         if (target.isFile && target.length() == bytes.size.toLong() && target.readBytes().contentEquals(bytes)) {
             return false
         }
-        if (target.isDirectory) throw IOException("«${target.name}» é uma pasta")
+        if (target.isDirectory) throw IOException(tr("«${target.name}» é uma pasta", "«${target.name}» is a folder"))
         val tmp = File(target.parentFile, "." + target.name + ".jls-tmp")
         tmp.writeBytes(bytes)
         TextCache.remove(target)
@@ -310,11 +310,11 @@ object ProjectStorage {
             // Alguns sistemas de ficheiros não substituem no rename
             if (target.exists() && !target.delete()) {
                 tmp.delete()
-                throw IOException("Não foi possível substituir ${target.name}")
+                throw IOException(tr("Não foi possível substituir ${target.name}", "Could not replace ${target.name}"))
             }
             if (!tmp.renameTo(target)) {
                 tmp.delete()
-                throw IOException("Não foi possível gravar ${target.name}")
+                throw IOException(tr("Não foi possível gravar ${target.name}", "Could not write ${target.name}"))
             }
         }
         return true

@@ -18,7 +18,7 @@ package ao.julogic.codestudio.model
 
 /** Conteúdo inicial dos ficheiros HTML criados pela app. */
 object ModeloHtml {
-    fun novo(titulo: String = "Novo"): String = """
+    fun novo(titulo: String = tr("Novo", "New")): String = """
         |<!DOCTYPE html>
         |<html lang="pt">
         |<head>

@@ -53,8 +53,8 @@ object ProjectFolders {
 
     /** Copia [origem] para dentro de [destino] sem nunca sobrescrever. Não segue ligações simbólicas. */
     fun copiar(origem: File, destino: File): File {
-        if (!origem.isDirectory) throw IOException("A pasta de origem não existe")
-        if (dentroDe(destino, origem)) throw IOException("Não é possível copiar uma pasta para dentro dela própria")
+        if (!origem.isDirectory) throw IOException(tr("A pasta de origem não existe", "The source folder does not exist"))
+        if (dentroDe(destino, origem)) throw IOException(tr("Não é possível copiar uma pasta para dentro dela própria", "A folder cannot be copied into itself"))
         val alvo = nomeLivre(destino, origem.name)
         copiarConteudo(origem, alvo)
         return alvo
@@ -62,8 +62,8 @@ object ProjectFolders {
 
     /** Copia o conteúdo de [origem] para a pasta nova [alvo]. */
     fun copiarConteudo(origem: File, alvo: File) {
-        if (!alvo.mkdirs() && !alvo.isDirectory) throw IOException("Não foi possível criar ${alvo.name}")
-        val filhos = origem.listFiles() ?: throw IOException("Sem acesso a ${origem.name}")
+        if (!alvo.mkdirs() && !alvo.isDirectory) throw IOException(tr("Não foi possível criar ${alvo.name}", "Could not create ${alvo.name}"))
+        val filhos = origem.listFiles() ?: throw IOException(tr("Sem acesso a ${origem.name}", "No access to ${origem.name}"))
         for (filho in filhos) {
             if (ligacao(filho)) continue
             val destino = File(alvo, filho.name)

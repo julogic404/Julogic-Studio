@@ -16,6 +16,7 @@
 
 package ao.julogic.codestudio
 
+import ao.julogic.codestudio.util.tr
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -218,7 +219,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             pendingStorageAction?.invoke()
             pendingStorageAction = null
         } else {
-            Toast.makeText(requireContext(), "Permissão de armazenamento necessária", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Permissão de armazenamento necessária", "Storage permission required"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -498,11 +499,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private fun abrirPesquisa() {
         if (loadingFileId != null) {
-            toastError("Aguarde que o ficheiro acabe de carregar")
+            toastError(tr("Aguarde que o ficheiro acabe de carregar", "Wait until the file finishes loading"))
             return
         }
         if (files.isEmpty()) {
-            toastError("Ainda não há ficheiros")
+            toastError(tr("Ainda não há ficheiros", "No files yet"))
             return
         }
         saveCurrentFile()
@@ -724,7 +725,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         sePodeDescartarTemplate {
             TemplateStore.abrir(requireContext(), template) { aberto ->
                 if (!isAdded || _binding == null) return@abrir
-                if (aberto == null) toastError("Não foi possível abrir o template") else loadTemplate(aberto)
+                if (aberto == null) toastError(tr("Não foi possível abrir o template", "Could not open the template")) else loadTemplate(aberto)
             }
         }
     }
@@ -773,10 +774,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             return
         }
         AppDialog.builder(requireContext())
-            .setTitle("Template não guardado")
-            .setMessage("As alterações ao template perdem-se. Use Guardar para o transformar num projeto.")
-            .setPositiveButton("Descartar") { _, _ -> hasUnsavedChanges = false; acao() }
-            .setNegativeButton("Ficar", null)
+            .setTitle(tr("Template não guardado", "Template not saved"))
+            .setMessage(tr("As alterações ao template perdem-se. Use Guardar para o transformar num projeto.", "Changes to the template will be lost. Use Save to turn it into a project."))
+            .setPositiveButton(tr("Descartar", "Discard")) { _, _ -> hasUnsavedChanges = false; acao() }
+            .setNegativeButton(tr("Ficar", "Stay"), null)
             .show()
     }
 
@@ -806,27 +807,27 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     private fun confirmarSaidaDoEditor(voltar: OnBackPressedCallback) {
         val porGuardar = hasUnsavedChanges && isWarnUnsavedEnabled()
         AppDialog.builder(requireContext())
-            .setTitle(if (porGuardar) "Alterações por guardar" else "Sair do editor")
+            .setTitle(if (porGuardar) tr("Alterações por guardar", "Unsaved changes") else tr("Sair do editor", "Leave the editor"))
             .setMessage(
-                if (porGuardar) "Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?"
-                else "Quer mesmo sair?"
+                if (porGuardar) tr("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?", "Some changes are not yet saved on the device. If you leave now, they may be lost. Leave anyway?")
+                else tr("Quer mesmo sair?", "Do you really want to leave?")
             )
-            .setPositiveButton("Sair") { _, _ ->
+            .setPositiveButton(tr("Sair", "Leave")) { _, _ ->
                 hasUnsavedChanges = false
                 voltar.isEnabled = false
                 requireActivity().onBackPressedDispatcher.onBackPressed()
             }
-            .setNegativeButton("Ficar", null)
+            .setNegativeButton(tr("Ficar", "Stay"), null)
             .show()
     }
 
     private fun closeProject() {
         if (hasUnsavedChanges && isWarnUnsavedEnabled()) {
             AppDialog.builder(requireContext())
-                .setTitle("Alterações por guardar")
-                .setMessage("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?")
-                .setPositiveButton("Sair") { _, _ -> performCloseProject() }
-                .setNegativeButton("Ficar", null)
+                .setTitle(tr("Alterações por guardar", "Unsaved changes"))
+                .setMessage(tr("Existem alterações ainda não guardadas no dispositivo. Ao sair agora, podem perder-se. Deseja sair mesmo assim?", "Some changes are not yet saved on the device. If you leave now, they may be lost. Leave anyway?"))
+                .setPositiveButton(tr("Sair", "Leave")) { _, _ -> performCloseProject() }
+                .setNegativeButton(tr("Ficar", "Stay"), null)
                 .show()
         } else {
             confirmCloseProject()
@@ -835,10 +836,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private fun confirmCloseProject() {
         AppDialog.builder(requireContext())
-            .setTitle("Sair do projeto")
-            .setMessage("Tem certeza que deseja sair? Todo código não salvo será perdido.")
-            .setPositiveButton("Sair") { _, _ -> performCloseProject() }
-            .setNegativeButton("Cancelar", null)
+            .setTitle(tr("Sair do projeto", "Exit project"))
+            .setMessage(tr("Tem certeza que deseja sair? Todo código não salvo será perdido.", "Are you sure you want to exit? All unsaved code will be lost."))
+            .setPositiveButton(tr("Sair", "Exit")) { _, _ -> performCloseProject() }
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -856,23 +857,23 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     private fun showNewProjectDialog() {
         // First, save current project to storage if it has a name
         val input = EditText(requireContext()).apply {
-            hint = "Nome do projeto"
+            hint = tr("Nome do projeto", "Project name")
         }
 
         AppDialog.builder(requireContext())
-            .setTitle("Novo projeto")
-            .setMessage("O projeto atual será salvo automaticamente. Digite o nome do novo projeto:")
+            .setTitle(tr("Novo projeto", "New project"))
+            .setMessage(tr("O projeto atual será salvo automaticamente. Digite o nome do novo projeto:", "The current project will be saved automatically. Enter the name of the new project:"))
             .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Criar") { _, _ ->
+            .setPositiveButton(tr("Criar", "Create")) { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) {
-                    Toast.makeText(requireContext(), "Nome não pode ser vazio", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), tr("Nome não pode ser vazio", "Name cannot be empty"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
 
                 ensureStoragePermission {
                     if (ProjectManager.projectDir(name).exists()) {
-                        Toast.makeText(requireContext(), "Já existe um projeto com este nome", Toast.LENGTH_LONG).show()
+                        Toast.makeText(requireContext(), tr("Já existe um projeto com este nome", "A project with this name already exists"), Toast.LENGTH_LONG).show()
                         return@ensureStoragePermission
                     }
                     // Save current project first
@@ -909,11 +910,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                         persistToDisk(name)
                     } catch (_: Exception) {}
 
-                    Toast.makeText(requireContext(), "Projeto '$name' criado!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), tr("Projeto '$name' criado!", "Project '$name' created!"), Toast.LENGTH_SHORT).show()
                     binding.drawerLayout.closeDrawers()
                 }
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -984,14 +985,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             loadActiveFileInEditor()
             saveProjectToPrefs()
             preloadProject()
-            Toast.makeText(requireContext(), "Projeto '${projectDir.name}' aberto", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Projeto '${projectDir.name}' aberto", "Project '${projectDir.name}' opened"), Toast.LENGTH_SHORT).show()
             if (snapshot.truncated) {
-                Toast.makeText(requireContext(), "Projeto muito grande: só parte foi carregada (o resto não é tocado)", Toast.LENGTH_LONG).show()
+                Toast.makeText(requireContext(), tr("Projeto muito grande: só parte foi carregada (o resto não é tocado)", "Very large project: only part of it was loaded (the rest is left untouched)"), Toast.LENGTH_LONG).show()
             }
         } else if (failed) {
-            Toast.makeText(requireContext(), "Não foi possível abrir o projeto", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Não foi possível abrir o projeto", "Could not open the project"), Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(requireContext(), "Projeto vazio ou sem ficheiros de texto editáveis", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Projeto vazio ou sem ficheiros de texto editáveis", "Empty project or no editable text files"), Toast.LENGTH_SHORT).show()
         }
         binding.drawerLayout.closeDrawers()
     }
@@ -1095,8 +1096,8 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private fun showPreviewMenu(anchor: View) {
         val popup = PopupMenu(requireContext(), anchor)
-        popup.menu.add(0, 1, 0, "Limpar dados do site…")
-        val spa = popup.menu.add(0, 2, 1, "Rotas de página única (SPA)")
+        popup.menu.add(0, 1, 0, tr("Limpar dados do site…", "Clear site data…"))
+        val spa = popup.menu.add(0, 2, 1, tr("Rotas de página única (SPA)", "Single-page app routes (SPA)"))
         spa.isCheckable = true
         spa.isChecked = isSpaFallbackEnabled()
         popup.setOnMenuItemClickListener { item ->
@@ -1114,13 +1115,13 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private fun confirmClearSiteData() {
         AppDialog.builder(requireContext())
-            .setTitle("Limpar dados do site")
+            .setTitle(tr("Limpar dados do site", "Clear site data"))
             .setMessage(
-                "Apaga localStorage, sessionStorage, IndexedDB e cookies que este projeto guardou na " +
-                    "pré-visualização. Os ficheiros do projeto e outros projetos não são afectados."
+                tr("Apaga localStorage, sessionStorage, IndexedDB e cookies que este projeto guardou na ", "Deletes localStorage, sessionStorage, IndexedDB and cookies that this project stored in the ") +
+                    tr("pré-visualização. Os ficheiros do projeto e outros projetos não são afectados.", "preview. Project files and other projects are not affected.")
             )
-            .setPositiveButton("Limpar") { _, _ -> clearSiteData() }
-            .setNegativeButton("Cancelar", null)
+            .setPositiveButton(tr("Limpar", "Clear")) { _, _ -> clearSiteData() }
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -1128,7 +1129,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         val session = publishPreviewSession()
         SiteData.clear(binding.webviewPreview, session) {
             if (!isAdded || _binding == null) return@clear
-            Toast.makeText(requireContext(), "Dados do site apagados", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Dados do site apagados", "Site data deleted"), Toast.LENGTH_SHORT).show()
             refreshPreview(force = true) // recarrega do zero, sem o estado antigo
         }
     }
@@ -1242,7 +1243,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         }
         binding.btnConsoleCopy.setOnClickListener {
             if (consoleEntries.isEmpty()) {
-                Toast.makeText(requireContext(), "Console vazio", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), tr("Console vazio", "Console is empty"), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val text = consoleEntries.joinToString("\n") { e ->
@@ -1257,7 +1258,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             }
             val clip = requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clip.setPrimaryClip(android.content.ClipData.newPlainText("console", text))
-            Toast.makeText(requireContext(), "Console copiado", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Console copiado", "Console copied"), Toast.LENGTH_SHORT).show()
         }
         binding.btnConsoleExport.setOnClickListener { exportAndShareConsole() }
 
@@ -1500,7 +1501,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         loadActiveFileInEditor()
         saveProjectToPrefs()
         scheduleAutoRun()
-        Toast.makeText(requireContext(), "Projeto atualizado com as alterações do terminal", Toast.LENGTH_SHORT).show()
+        Toast.makeText(requireContext(), tr("Projeto atualizado com as alterações do terminal", "Project updated with the changes from the terminal"), Toast.LENGTH_SHORT).show()
     }
 
     // AnfitriaoTerminal ----------------------------------------------------------
@@ -1589,7 +1590,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
 
     private fun exportAndShareConsole() {
         if (consoleEntries.isEmpty()) {
-            Toast.makeText(requireContext(), "Console vazio — nada para exportar", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Console vazio — nada para exportar", "Console is empty — nothing to export"), Toast.LENGTH_SHORT).show()
             return
         }
         try {
@@ -1599,10 +1600,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             val now = java.util.Date()
 
             val header = buildString {
-                append("JuLogic Studio — Registos do Console\n")
-                append("Projeto: ${currentProjectName ?: "(sem nome)"}\n")
-                append("Exportado em: ${tsFmt.format(now)}\n")
-                append("Total de entradas: ${consoleEntries.size}\n")
+                append(tr("JuLogic Studio — Registos do Console\n", "JuLogic Studio — Console logs\n"))
+                append(tr("Projeto: ${currentProjectName ?: "(sem nome)"}\n", "Project: ${currentProjectName ?: "(unnamed)"}\n"))
+                append(tr("Exportado em: ${tsFmt.format(now)}\n", "Exported on: ${tsFmt.format(now)}\n"))
+                append(tr("Total de entradas: ${consoleEntries.size}\n", "Total entries: ${consoleEntries.size}\n"))
                 append("----------------------------------------\n")
             }
             val body = consoleEntries.joinToString("\n") { e ->
@@ -1626,14 +1627,14 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Registos do Console — JuLogic Studio")
-                putExtra(Intent.EXTRA_TEXT, "Registos exportados a ${tsFmt.format(now)}")
+                putExtra(Intent.EXTRA_SUBJECT, tr("Registos do Console — JuLogic Studio", "Console logs — JuLogic Studio"))
+                putExtra(Intent.EXTRA_TEXT, tr("Registos exportados a ${tsFmt.format(now)}", "Logs exported at ${tsFmt.format(now)}"))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(share, "Partilhar registos do console"))
+            startActivity(Intent.createChooser(share, tr("Partilhar registos do console", "Share console logs")))
         } catch (e: Exception) {
             logError("exportAndShareConsole", e)
-            Toast.makeText(requireContext(), "Falha ao exportar: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(requireContext(), tr("Falha ao exportar: ${e.message}", "Export failed: ${e.message}"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2095,7 +2096,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         val names = themes.map { it.name }.toTypedArray()
         val current = themes.indexOfFirst { it.id == editorTheme.id }.coerceAtLeast(0)
         AppDialog.builder(requireContext())
-            .setTitle("Tema do editor")
+            .setTitle(tr("Tema do editor", "Editor theme"))
             .setSingleChoiceItems(names, current) { dialog, which ->
                 editorTheme = themes[which]
                 requireContext().getSharedPreferences(SettingsFragment.PREFS, Context.MODE_PRIVATE)
@@ -2103,7 +2104,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 applyEditorTheme()
                 dialog.dismiss()
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -2150,7 +2151,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         if (candidate != null) {
             candidate.content // lê do disco, se ainda não foi lido
             if (candidate.loadFailed) {
-                toastError("Não foi possível ler «${candidate.baseName}» como texto")
+                toastError(tr("Não foi possível ler «${candidate.baseName}» como texto", "Could not read «${candidate.baseName}» as text"))
                 openFileIds.remove(candidate.id)
                 activeFileIndex = -1
                 candidate = null
@@ -2424,7 +2425,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             // Ecrã inteiro: o conteúdo é servido pela sessão publicada (sem limite de tamanho do Intent)
             val target = previewTargetPath()
             if (target == null) {
-                Toast.makeText(requireContext(), "Este projeto não tem nenhuma página HTML", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), tr("Este projeto não tem nenhuma página HTML", "This project has no HTML page"), Toast.LENGTH_SHORT).show()
             } else {
                 val session = publishPreviewSession()
                 val intent = android.content.Intent(requireContext(), PreviewActivity::class.java)
@@ -2457,7 +2458,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             if (sel.isNotEmpty()) {
                 val clip = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clip.setPrimaryClip(ClipData.newPlainText("code", sel))
-                Toast.makeText(requireContext(), "Copiado!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), tr("Copiado!", "Copied!"), Toast.LENGTH_SHORT).show()
             }
         }
         binding.btnToolbarIndent.setOnClickListener { insertAtCursor("  ") }
@@ -2631,7 +2632,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     private fun updateHeader() {
         val b = _binding ?: return
         val file = files.getOrNull(activeFileIndex)
-        val projectLabel = currentProjectName ?: templateName?.let { "Template: $it" } ?: "Projeto sem nome"
+        val projectLabel = currentProjectName ?: templateName?.let { "Template: $it" } ?: tr("Projeto sem nome", "Untitled project")
         b.tvProjectName.text = projectLabel
         b.tvActiveFile.text = file?.name.orEmpty()
         b.tvActiveFile.visibility = if (file == null) View.GONE else View.VISIBLE
@@ -2650,10 +2651,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             b.tvStatusSaved.text = "● Pronto"
             b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.primary))
         } else if (hasUnsavedChanges) {
-            b.tvStatusSaved.text = "● Por guardar"
+            b.tvStatusSaved.text = tr("● Por guardar", "● Unsaved")
             b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.console_warn))
         } else {
-            b.tvStatusSaved.text = "Sem alterações"
+            b.tvStatusSaved.text = tr("Sem alterações", "No changes")
             b.tvStatusSaved.setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
         }
     }
@@ -2885,7 +2886,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 } else {
                     Toast.makeText(
                         requireContext(),
-                        "«${node.name}» não é editável aqui (imagem ou ficheiro binário)",
+                        tr("«${node.name}» não é editável aqui (imagem ou ficheiro binário)", "«${node.name}» cannot be edited here (image or binary file)"),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -2898,11 +2899,11 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     private fun showNodeMenu(anchor: View, node: TreeNode) {
         val popup = PopupMenu(requireContext(), anchor)
         if (node.isFolder) {
-            popup.menu.add(0, 1, 0, "Novo ficheiro aqui")
-            popup.menu.add(0, 2, 1, "Nova pasta aqui")
+            popup.menu.add(0, 1, 0, tr("Novo ficheiro aqui", "New file here"))
+            popup.menu.add(0, 2, 1, tr("Nova pasta aqui", "New folder here"))
         }
-        if (!node.isAsset) popup.menu.add(0, 3, 2, "Renomear / mover")
-        popup.menu.add(0, 4, 3, "Eliminar")
+        if (!node.isAsset) popup.menu.add(0, 3, 2, tr("Renomear / mover", "Rename / move"))
+        popup.menu.add(0, 4, 3, tr("Eliminar", "Delete"))
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> showNewFileDialog(node.path + "/")
@@ -2916,7 +2917,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     }
 
     private fun toastError(message: String?) {
-        Toast.makeText(requireContext(), message ?: "Operação inválida", Toast.LENGTH_LONG).show()
+        Toast.makeText(requireContext(), message ?: tr("Operação inválida", "Invalid operation"), Toast.LENGTH_LONG).show()
     }
 
     /** [prefix]: pasta onde criar (ex.: "css/"). Por omissão, a pasta do ficheiro activo. */
@@ -2932,10 +2933,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             setSelection(folderPrefix.length, folderPrefix.length + "novo".length)
         }
         AppDialog.builder(requireContext())
-            .setTitle("Novo ficheiro")
-            .setMessage("Use / para criar pastas (ex.: css/main.css). O tipo vem da extensão.")
+            .setTitle(tr("Novo ficheiro", "New file"))
+            .setMessage(tr("Use / para criar pastas (ex.: css/main.css). O tipo vem da extensão.", "Use / to create folders (e.g. css/main.css). The type comes from the extension."))
             .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Criar") { _, _ ->
+            .setPositiveButton(tr("Criar", "Create")) { _, _ ->
                 saveCurrentFile()
                 val result = ProjectOps.createFile(files, folders, assets, input.text.toString())
                 val path = result.path
@@ -2949,7 +2950,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 loadActiveFileInEditor()
                 _binding?.drawerLayout?.closeDrawers()
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -2960,9 +2961,9 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             setSelection(prefix.length, text.length)
         }
         AppDialog.builder(requireContext())
-            .setTitle("Nova pasta")
+            .setTitle(tr("Nova pasta", "New folder"))
             .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Criar") { _, _ ->
+            .setPositiveButton(tr("Criar", "Create")) { _, _ ->
                 val result = ProjectOps.createFolder(files, folders, assets, input.text.toString())
                 val path = result.path
                 if (!result.ok || path == null) {
@@ -2975,7 +2976,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 refreshExplorer()
                 scheduleAutoSave()
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -2986,10 +2987,10 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
             setSelection(node.path.length - node.name.length, node.path.length)
         }
         AppDialog.builder(requireContext())
-            .setTitle(if (node.isFolder) "Renomear / mover pasta" else "Renomear / mover ficheiro")
-            .setMessage("Para mover, escreva o novo caminho (ex.: js/app.js).")
+            .setTitle(if (node.isFolder) tr("Renomear / mover pasta", "Rename / move folder") else tr("Renomear / mover ficheiro", "Rename / move file"))
+            .setMessage(tr("Para mover, escreva o novo caminho (ex.: js/app.js).", "To move it, type the new path (e.g. js/app.js)."))
             .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Aplicar") { _, _ ->
+            .setPositiveButton(tr("Aplicar", "Apply")) { _, _ ->
                 saveCurrentFile()
                 val oldPath = node.path
                 val result = ProjectOps.rename(files, folders, assets, oldPath, input.text.toString())
@@ -3017,7 +3018,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 onStructureChanged()
                 loadActiveFileInEditor() // o tipo (realce) pode ter mudado com a extensão
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -3025,15 +3026,15 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         val prefix = node.path + "/"
         val message = if (node.isFolder) {
             val count = files.count { it.name.startsWith(prefix) } + assets.count { it.startsWith(prefix) }
-            "Eliminar a pasta «${node.path}» e os $count ficheiro(s) que contém? " +
-                "Serão removidos do disco quando o projeto for guardado."
+            tr("Eliminar a pasta «${node.path}» e os $count ficheiro(s) que contém? ", "Delete the folder «${node.path}» and the $count file(s) it contains? ") +
+                tr("Serão removidos do disco quando o projeto for guardado.", "They will be removed from disk when the project is saved.")
         } else {
-            "Eliminar «${node.path}»? Será removido do disco quando o projeto for guardado."
+            tr("Eliminar «${node.path}»? Será removido do disco quando o projeto for guardado.", "Delete «${node.path}»? It will be removed from disk when the project is saved.")
         }
         AppDialog.builder(requireContext())
-            .setTitle("Eliminar")
+            .setTitle(tr("Eliminar", "Delete"))
             .setMessage(message)
-            .setPositiveButton("Eliminar") { _, _ ->
+            .setPositiveButton(tr("Eliminar", "Delete")) { _, _ ->
                 saveCurrentFile()
                 val activeId = files.getOrNull(activeFileIndex)?.id
                 ProjectOps.delete(files, folders, assets, node.path)
@@ -3057,7 +3058,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 onStructureChanged()
                 loadActiveFileInEditor()
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
@@ -3143,30 +3144,30 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         saveCurrentFile()
         val nome = currentProjectName
         if (nome == null) {
-            Toast.makeText(requireContext(), "Guarde primeiro o projeto para o compilar", Toast.LENGTH_LONG).show()
+            Toast.makeText(requireContext(), tr("Guarde primeiro o projeto para o compilar", "Save the project before building it"), Toast.LENGTH_LONG).show()
             saveProjectToStorageAction()
             return
         }
         ensureStoragePermission {
             if (files.any { it.loadFailed }) {
-                toastError("Há ficheiros que não foi possível ler")
+                toastError(tr("Há ficheiros que não foi possível ler", "Some files could not be read"))
                 return@ensureStoragePermission
             }
             val textos = files.map { PreviewFile(it.name, it.content) }
             if (ModuleProject.detect(textos, assets) != null) {
-                toastError("Projetos TypeScript/Vite ainda não podem ser compilados: compile primeiro para HTML/JS")
+                toastError(tr("Projetos TypeScript/Vite ainda não podem ser compilados: compile primeiro para HTML/JS", "TypeScript/Vite projects cannot be built yet: compile to HTML/JS first"))
                 return@ensureStoragePermission
             }
             val dir = try {
                 persistToDisk(nome).also { saveProjectToPrefs(); hasUnsavedChanges = false }
             } catch (e: Exception) {
-                toastError("Erro ao guardar: ${e.message}")
+                toastError(tr("Erro ao guardar: ${e.message}", "Error while saving: ${e.message}"))
                 return@ensureStoragePermission
             }
             val inicio = files.firstOrNull { it.name.equals("index.html", ignoreCase = true) }
                 ?: ProjectPaths.pickEntryHtml(files)
             if (inicio == null) {
-                toastError("Este projeto não tem nenhuma página HTML")
+                toastError(tr("Este projeto não tem nenhuma página HTML", "This project has no HTML page"))
                 return@ensureStoragePermission
             }
             CompilarApk.mostrar(
@@ -3185,7 +3186,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
     private fun downloadZip() {
         saveCurrentFile()
         if (files.isEmpty()) {
-            Toast.makeText(requireContext(), "Ainda não há nada para guardar", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Ainda não há nada para guardar", "Nothing to save yet"), Toast.LENGTH_SHORT).show()
             return
         }
         val nome = currentProjectName ?: templateName ?: "projeto"
@@ -3201,7 +3202,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         val origem = currentProjectDir ?: templateDir
         Thread({
             val erro = try {
-                val saida = ctx.contentResolver.openOutputStream(destino, "wt") ?: throw IOException("sem acesso")
+                val saida = ctx.contentResolver.openOutputStream(destino, "wt") ?: throw IOException(tr("sem acesso", "no access"))
                 ZipOutputStream(saida).use { zos ->
                     for (folder in pastas) {
                         zos.putNextEntry(ZipEntry("$folder/"))
@@ -3228,7 +3229,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                 e.message ?: "erro"
             }
             activity?.runOnUiThread {
-                val texto = if (erro == null) "ZIP guardado" else "Erro ao guardar: $erro"
+                val texto = if (erro == null) tr("ZIP guardado", "ZIP saved") else tr("Erro ao guardar: $erro", "Error while saving: $erro")
                 Toast.makeText(ctx, texto, Toast.LENGTH_LONG).show()
             }
         }, "exportar-zip").start()
@@ -3238,7 +3239,7 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
         saveCurrentFile()
         val existingName = currentProjectName
         if (existingName == null && files.isEmpty()) {
-            Toast.makeText(requireContext(), "Ainda não há nada para guardar", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), tr("Ainda não há nada para guardar", "Nothing to save yet"), Toast.LENGTH_SHORT).show()
             return
         }
         if (existingName != null) {
@@ -3247,29 +3248,29 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                     val dir = persistToDisk(existingName)
                     saveProjectToPrefs()
                     hasUnsavedChanges = false
-                    Toast.makeText(requireContext(), "Salvo em ${dir.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), tr("Salvo em ${dir.name}", "Saved in ${dir.name}"), Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
-                    Toast.makeText(requireContext(), "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(), tr("Erro ao salvar: ${e.message}", "Error while saving: ${e.message}"), Toast.LENGTH_LONG).show()
                 }
             }
             return
         }
         val input = EditText(requireContext()).apply {
-            hint = "Nome do projeto"
+            hint = tr("Nome do projeto", "Project name")
         }
         AppDialog.builder(requireContext())
-            .setTitle("Salvar projeto")
-            .setMessage("Dê um nome ao projeto para criar a pasta:")
+            .setTitle(tr("Salvar projeto", "Save project"))
+            .setMessage(tr("Dê um nome ao projeto para criar a pasta:", "Name the project to create its folder:"))
             .setView(AppDialog.wrapInput(input))
-            .setPositiveButton("Salvar") { _, _ ->
+            .setPositiveButton(tr("Salvar", "Save")) { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) {
-                    Toast.makeText(requireContext(), "Nome não pode ser vazio", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), tr("Nome não pode ser vazio", "Name cannot be empty"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 ensureStoragePermission {
                     if (name != currentProjectName && ProjectManager.projectDir(name).exists()) {
-                        Toast.makeText(requireContext(), "Já existe um projeto com este nome", Toast.LENGTH_LONG).show()
+                        Toast.makeText(requireContext(), tr("Já existe um projeto com este nome", "A project with this name already exists"), Toast.LENGTH_LONG).show()
                         return@ensureStoragePermission
                     }
                     try {
@@ -3288,13 +3289,13 @@ class EditorFragment : Fragment(), AnfitriaoTerminal, AnfitriaoLista {
                         currentProjectName = name
                         saveProjectToPrefs()
                         hasUnsavedChanges = false
-                        Toast.makeText(requireContext(), "Projeto salvo em ${dir.name}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(requireContext(), tr("Projeto salvo em ${dir.name}", "Project saved in ${dir.name}"), Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
-                        Toast.makeText(requireContext(), "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(requireContext(), tr("Erro ao salvar: ${e.message}", "Error while saving: ${e.message}"), Toast.LENGTH_LONG).show()
                     }
                 }
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show()
     }
 
